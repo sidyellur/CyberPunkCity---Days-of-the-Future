@@ -1,6 +1,7 @@
 // One entry point for the whole simulation: the city model, then governance, then conflict.
 import { CityState, DT, createCity, step, emit } from './model';
 import { stepGovernance } from './governance';
+import { stepEras } from './eras';
 import { Difficulty, createConflict, stepConflict, threatSummary, commissionFleet, fleetCap, FLEET } from './conflict';
 
 /** `peace` is a sandbox with no rival cities. */
@@ -18,6 +19,7 @@ export const isLost = (s: CityState) => s.war?.over === 'lose';
 export function tick(s: CityState, dt: number = DT): void {
   if (isLost(s)) return;
   step(s, dt);
+  stepEras(s, dt);
   stepGovernance(s, dt);
   const war = s.war;
   if (!war) return;

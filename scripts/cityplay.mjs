@@ -1,22 +1,24 @@
-// Plays the Layer 1 game in a headless browser: brief by hand, approve proposals, grow, save and reload.
+// Plays the city game in a headless browser: brief by hand, approve proposals, grow, save and reload.
+import { prepare, render } from './frames.mjs';
 import { createRequire } from 'node:module';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const out = process.argv[2] ?? '.';
 const url = process.argv[3] ?? 'http://localhost:4179/index.html';
-const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 const errors = [];
 async function open(name, viewport, touch = false) {
   const ctx = await browser.newContext({ viewport, hasTouch: touch, isMobile: touch, deviceScaleFactor: 1 });
   const page = await ctx.newPage();
+  await prepare(page);
   page.on('pageerror', e => errors.push(`${name}: ${e.message}`));
   page.on('console', m => { if (m.type() === 'error') errors.push(`${name}: ${m.text()}`); });
   await page.goto(url);
-  await page.waitForFunction(() => window.__city, null, { timeout: 60000 });
+  await page.waitForFunction(() => window.__city, null, { timeout: 60000, polling: 100 });
   return page;
 }
 // Panels redraw as numbers drift; the game acts on press, so send the press directly.
 const press = (page, sel) => page.dispatchEvent(sel, 'pointerdown');
-const shot = async (page, name) => { await page.waitForTimeout(1500); await page.screenshot({ path: `${out}/city-${name}.png` }); };
+const shot = async (page, name) => { await render(page, 1500); await page.screenshot({ path: `${out}/city-${name}.png` }); };
 const summary = page => page.evaluate(() => { const s = window.__city.state; return { t: Math.round(s.time), citizens: Math.round(s.citizens), districts: s.districts.filter(d => d).length, architect: s.architect, morale: Math.round(s.morale), objective: s.objectives.toString(2) }; });
 
 const page = await open('desktop', { width: 1280, height: 800 });
@@ -59,11 +61,28 @@ await shot(page, '6-street');
 await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
 await page.evaluate(() => { Object.defineProperty(document, 'hidden', { value: true, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); });
 await page.reload();
-await page.waitForFunction(() => window.__city);
+await page.waitForFunction(() => window.__city, null, { polling: 100 });
 await page.click('[data-act="continue"]');
 const after = await summary(page);
 console.log('reloaded', JSON.stringify(after), after.districts === before.districts ? 'save ok' : 'SAVE MISMATCH');
 
+// A real commission, paid from the starting resources, followed by a hearing.
+await page.evaluate(() => {
+  const c = window.__city;
+  c.start(11);
+  c.approve();
+  c.run(16);
+  c.approve();
+  c.run(20);
+});
+await page.click('#era');
+await shot(page, '14-era');
+await press(page, '[data-act="buildProject"][data-k="fusion"]');
+await page.evaluate(() => window.__city.run(25));
+await shot(page, '15-fusion');
+await page.evaluate(() => window.__city.run(21));
+if (!await page.evaluate(() => window.__city.state.era.completed[0] === 'fusion' && window.__city.state.gov.pending?.id === 'fusion')) throw Error('Campaign did not advance');
+await press(page, '[data-act="decide"][data-o="0"]');
 // War: a city with rivals. Jump past the quiet opening, then use the Defence panel.
 await page.evaluate(() => { const c = window.__city; c.start(5, 'normal'); const s = c.state; s.res = { credits: 50000, alloy: 50000, food: 50000, data: 5000 }; s.architect = 2; });
 for (let i = 0; i < 30; i++) await page.evaluate(() => { const c = window.__city; c.run(20); c.approve(); });
@@ -83,6 +102,7 @@ await shot(page, '12-end');
 console.log('ended', JSON.stringify(await page.evaluate(() => ({ over: window.__city.state.war.over, overlay: document.querySelector('#overlay').className, title: document.querySelector('#overlay h1')?.textContent }))));
 
 const phone = await open('phone', { width: 390, height: 844 }, true);
+await shot(phone, '13-phone-intro');
 await phone.tap('[data-act="new"]');
 await phone.evaluate(() => window.__city.start(5));
 await shot(phone, '7-phone');
@@ -93,3 +113,4 @@ await phone.tap('[data-act="brief"]');
 console.log('phone', JSON.stringify(await summary(phone)));
 console.log(errors.length ? 'ERRORS\n' + [...new Set(errors)].join('\n') : 'no page errors');
 await browser.close();
+if (errors.length) process.exitCode = 1;

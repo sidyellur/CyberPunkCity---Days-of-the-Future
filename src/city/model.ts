@@ -2,6 +2,8 @@
 // Pure and DOM-free; the state is plain JSON so it can be saved as-is.
 
 import type { ConflictState } from './conflict';
+import type { EraState } from './eras';
+import type { Channel } from './channel';
 
 export const SIZE = 9; // blocks per side; the centre block is the Architect's plaza
 export const CENTRE = (SIZE * SIZE - 1) / 2;
@@ -162,6 +164,9 @@ export interface CityState {
   events: { msg: string; kind: 'info' | 'warn' | 'good' }[];
   gov: GovState;
   mods: Mods;
+  era: EraState;
+  /** Absent on legacy saves and in free build. */
+  channel?: Channel;
   /** Rival cities and the war with them (rules in conflict.ts). Null or absent in a peaceful city. */
   war?: ConflictState | null;
 }
@@ -176,6 +181,7 @@ export function createCity(seed = 1): CityState {
       income: { credits: 0, alloy: 0, food: 0, data: 0 }, powerSupply: 0, powerDemand: 0, powerRatio: 1,
       housing: 0, jobs: 0, workers: 0, employed: 0, moraleTarget: 60, starving: false, defence: 0,
     },
+    era: { completed: [], active: null },
     objectives: 0, events: [], gov: defaultGov(seed), mods: neutralMods(),
   };
   recompute(s);
@@ -261,6 +267,8 @@ export function recompute(s: CityState): void {
   // Saves from before governance existed.
   s.gov ??= defaultGov(s.seed);
   s.mods ??= neutralMods();
+  // Older cities enter Foundation with their economy and progress intact.
+  s.era ??= { completed: [], active: null };
   const r = s.rates, mods = s.mods;
   const live: { i: number; d: District; st: ReturnType<typeof districtStats> }[] = [];
   s.districts.forEach((d, i) => {
@@ -288,7 +296,9 @@ export function recompute(s: CityState): void {
 
   const archMult = 1 + 0.5 * (s.architect - 1);
   let supply = SPIRE.power * archMult, demand = 0, housing = SPIRE.housing * archMult;
-  r.defence = 0;
+  const projects = s.era.completed;
+  if (projects.includes('fusion')) supply += 36;
+  r.defence = projects.includes('sentinel') ? 30 : 0;
   for (const l of live) {
     const intact = 1 - l.d.damage;
     if (l.st.power > 0) supply += l.st.power * l.d.staffing * intact; else demand -= l.st.power * mods.draw;
@@ -304,6 +314,7 @@ export function recompute(s: CityState): void {
   let moraleTerms = 0, adj = 0;
   for (const l of live) {
     const a = adjacency(s, l.i, l.d.intent);
+    if (l.d.intent === 'park' && projects.includes('canopy')) inc.food += 1.5 * l.d.standing * (1 - l.d.damage);
     adj += a.morale;
     moraleTerms += l.st.morale;
     for (const k of Object.keys(l.st.out) as ResKey[]) {
@@ -345,9 +356,10 @@ export const currentObjective = (s: CityState) => OBJECTIVES.findIndex((_, i) =>
 
 export function step(s: CityState, dt: number = DT): void {
   s.time += dt;
+  const repairs = REPAIR_RATE * dt * (s.era?.completed.includes('foundry') ? 2 : 1);
   for (const d of s.districts) {
     if (!d) continue;
-    if (d.damage > 0) d.damage = Math.max(0, d.damage - REPAIR_RATE * dt);
+    if (d.damage > 0) d.damage = Math.max(0, d.damage - repairs);
     if (d.build <= 0) continue;
     d.build = Math.max(0, d.build - dt * s.mods.build);
     if (d.build === 0) {

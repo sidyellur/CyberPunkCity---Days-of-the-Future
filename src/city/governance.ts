@@ -5,7 +5,9 @@ import {
   CityState, GovState, GroupKey, PolicyKey, Mods, Res, ResKey, Intent, INTENTS, neutralMods, step, emit, pay, canAfford,
   brief, grow, upgradeArchitect, adjacency, briefTime,
 } from './model';
+import { INQUIRY, PARTNERS } from './channel';
 import { advise } from './architect';
+import { PROJECTS, HEARINGS } from './eras';
 
 type GroupDelta = Partial<Record<GroupKey, number>>;
 
@@ -126,8 +128,8 @@ export const INITIATIVES: Record<string, InitiativeDef> = {
     when: s => s.citizens > 400,
   },
   opendata: {
-    title: 'Publish the Architect\'s reasoning', troubling: false,
-    pitch: 'People fear what they cannot inspect. Let them read why I decide what I decide.',
+    title: 'Publish the planning records', troubling: false,
+    pitch: 'Let the city read the calculations behind your decisions. I’ll keep our conversations private.',
     detail: '-10% data, +8 trust, the commons approve.',
     effect: { out: { data: 0.9 }, trust: 8, groups: { commons: 6 } },
     when: s => s.architect >= 2 && count(s, 'research') > 0,
@@ -234,6 +236,20 @@ export const EVENTS: Record<string, EventDef> = {
   },
 };
 
+// Landmark hearings use the existing event card and boost timers. Only
+// stepEras can schedule one, so the random event picker skips them.
+for (const [id, hearing] of Object.entries(HEARINGS)) {
+  const [a, b] = hearing.choices;
+  BOOSTS[id + '0'] = a.effect;
+  BOOSTS[id + '1'] = b.effect;
+  EVENTS[id] = {
+    title: hearing.title, text: hearing.text,
+    options: [a.label, b.label], notes: [a.note + ' for 2 min.', b.note + ' for 2 min.'],
+    when: () => false,
+    choose: (s, option) => boost(s, id + option, 120),
+  };
+}
+
 function rand(g: GovState): number {
   g.rng = (g.rng + 0x6d2b79f5) | 0;
   let t = g.rng;
@@ -292,9 +308,15 @@ export function stepGovernance(s: CityState, dt: number): void {
   const acc = { trust: 0 };
   for (const k of POLICY_ORDER) apply(m, offsets, POLICIES[k].options[g.policies[k]].effect, acc);
   apply(m, offsets, AUTONOMY[g.autonomy].effect, acc);
+  for (const id of s.era.completed) apply(m, offsets, PROJECTS[id].modifiers, acc);
   for (const id of g.enacted) apply(m, offsets, INITIATIVES[id].effect, acc);
   for (const b of g.boosts) apply(m, offsets, BOOSTS[b.id], acc);
   if (g.strike) apply(m, offsets, STRIKES[g.strike.group].effect, acc);
+
+  if (s.channel) {
+    if (s.channel.bond >= PARTNERS) m.build *= 1.12;
+    if (s.channel.heat >= INQUIRY) m.out.credits *= .85;
+  }
 
   // Group satisfaction follows city morale, shifted by what each group cares about.
   if (r.workers - r.employed > r.workers * 0.25) offsets.labour -= 12;

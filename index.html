@@ -2,33 +2,41 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
-  <meta name="theme-color" content="#05060c" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#070e18" />
   <title>CyberPunk City: Days of the Future</title>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;600;700&display=swap" />
+  <link rel="icon" href="data:," />
 </head>
 <body>
-  <canvas id="scene"></canvas>
+  <canvas id="scene" aria-label="3D city"></canvas>
   <div id="ui" class="hidden">
     <div id="top">
       <div id="chips"></div>
-      <div id="tools">
-        <button id="pause" title="Pause">❚❚</button>
-        <button id="speed" title="Game speed">1×</button>
-        <button id="govern" title="Policy, citizens and how much the Architect may do alone">Govern</button>
-        <button id="war" title="Rival cities, defence, doctrine and diplomacy" hidden>Defence</button>
-        <button id="view" title="Switch between the skyline and street level">Street</button>
-        <button id="glow" title="Glow effect (turn off on slower devices)" class="on">Glow</button>
-        <button id="menu" title="Menu">☰</button>
-      </div>
+      <button id="menu" title="Menu" aria-label="Menu"></button>
     </div>
-    <div id="toasts"></div>
+    <div id="toasts" role="status"></div>
+    <button id="era" data-act="era" title="Timeline and landmarks"></button>
+    <button id="radio" data-act="radio" title="Private line with the Architect (Q)"></button>
+    <button id="pov" data-act="pov" title="Change street camera (V)" hidden></button>
+    <div id="track" hidden></div>
+    <button id="message" data-act="message" hidden>Decision pending</button>
     <div id="mid">
       <aside id="architect"></aside>
       <aside id="site" class="empty"></aside>
     </div>
     <div id="hint"></div>
     <button id="walk-hold" hidden>Hold to walk</button>
+    <div id="tools">
+      <button id="pause" aria-label="Pause" title="Pause or resume"></button>
+      <button id="speed" title="Game speed">1×</button>
+      <button id="map" data-act="map" title="District map"></button>
+      <button id="govern" title="Policy, citizens and autonomy"></button>
+      <button id="war" title="Rival cities and diplomacy" hidden></button>
+      <button id="view" title="Switch between the skyline and street level"></button>
+      <button id="home" data-act="home" title="Reset camera" aria-label="Reset camera"></button>
+      <button id="hide" data-act="hide" title="Hide interface" aria-label="Hide interface"></button>
+    </div>
+    <button id="restore" data-act="hide" aria-label="Show interface" hidden></button>
   </div>
   <div id="overlay"></div>
   <script type="module" src="/src/city/main.ts"></script>
