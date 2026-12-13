@@ -8,10 +8,12 @@ export async function prepare(page) {
     let id = 0;
     window.requestAnimationFrame = fn => { queue.set(++id, fn); return id; };
     window.cancelAnimationFrame = key => queue.delete(key);
-    window.drawFrame = () => {
+    let previous = 0;
+    window.drawFrame = (advance = 0) => {
       const callbacks = [...queue.values()];
       queue.clear();
-      const now = performance.now();
+      const now = advance ? previous + advance : Math.max(previous,performance.now());
+      previous = now;
       for (const fn of callbacks) fn(now);
     };
   });

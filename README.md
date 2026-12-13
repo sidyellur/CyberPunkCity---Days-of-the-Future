@@ -1,8 +1,9 @@
 # CyberPunk City: Days of the Future
 
-In 2050, 24 people live in the Nexus. You tell a superintelligence called the Architect
-what they need. It designs the districts, raises the skyline and takes as much control
-as you give it. What will those citizens leave behind in 2250?
+In 2050, a voice comes through a city engineer’s earpiece. Twenty-four people are
+sheltering in the Nexus. As Elias Vale, you are the only person who knows the Architect
+exists. You sign the plans and answer to the people who live with them. While you sleep
+between eras, the Architect keeps the city running. What will the two of you leave in 2250?
 
 All four layers are playable in 3D in the browser. The city, signs, weather and sounds
 are generated locally. The Architect uses simulation rules and works offline.
@@ -25,9 +26,32 @@ recommended. On slower devices turn off cinematic lighting in Settings. Sound st
 The browser keeps one local autosave per origin. A new city replaces it after confirmation.
 Earlier version 1 cities enter 2050 with their existing districts and economy.
 
+## The private line
+
+Choose **Begin story** for the nine-call campaign. **Free build** skips the calls and keeps
+the same city, landmarks and rival settings. Saves made before the story update continue
+in free build. Each browser origin has one save slot. Choosing **New city** and confirming
+a new mode will overwrite the current city.
+
+- **Q** or **Private line** opens the earpiece. City time pauses while you read.
+  **Ask** gives context-sensitive advice on building, citizens, neighbours and secrecy.
+  **History** keeps your signed replies. All dialogue runs locally.
+- For a quick decision, choose one of the two replies. For an investigation, take the
+  field option and walk to the amber relay. Within three metres, press **E** or tap
+  **Read relay**. Compare the records to unlock a third reply. A mistake adds eight
+  suspicion once per case and gives you a clue. You can return to the records later.
+- **Bond** measures how well Elias and the Architect work together. At 65, districts
+  build 12% faster. **Suspicion** measures the council’s interest in the secret.
+  At 75 the council investigates and commerce earns 15% less. Visit a relay to lower
+  suspicion by 32 during an inquiry. Public trust in city hall is tracked separately.
+- Press **V** or use the camera button on foot to switch between first and third person.
+  Drag while standing to look around. Hold Shift to run. On a phone, hold the walk
+  button with one thumb and drag with the other to steer.
+
 ## From the first farm to orbit
 
-1. Approve vertical farms, then build another district. Select **2050** when both finish.
+1. Approve vertical farms, then build another district. In Story, answer the calls about
+   the unpaid shift and the pilot offshore. Select **2050** to check your progress.
 2. Pick the Rain Canopy to grow food in parks or the Fusion Heart for power and alloy.
    You only get one. When the first citizens ask how to use it, your answer affects
    the next two minutes of city life.
@@ -52,15 +76,15 @@ control to walk. The eye hides the interface. Escape brings it back or closes a 
 - **Neighbours matter.** Homes beside industry are unhappy, homes beside green space are happier,
   and shops next to homes earn more.
 - **Build upward.** Upgrade the Architect to grow districts to higher levels; towers get taller.
-- **Walk it.** The Street button drops you to eye level between the towers.
+- **Walk it.** The Street button takes you down among the towers as Elias.
 
 - **Govern.** Three groups of citizens (Labour, Enterprise, Commons) want different things. Four
   policies (wealth, oversight, housing, working hours) each please some and anger others. Unhappy
   groups strike.
 - **Decide how much to trust the AI.** The autonomy dial runs from Advisory (nothing happens without
-  you) to Sovereign (the Architect runs the city, policy included). More autonomy is faster; people
-  trust it less. The Architect also proposes initiatives, some of them efficient and troubling, and
-  the city throws up crises with two real choices.
+  you) to Sovereign (the Architect runs the city, policy included). More autonomy speeds construction but can
+  erode public trust in city hall. The Architect also proposes initiatives. The most efficient
+  plans can bring the most resistance from your citizens.
 
 - **Defend, and choose how to fight.** Two rival cities, each run by its own AI, leave you alone for
   the first few minutes. You never command units: you raise defence districts, fund a fleet, set a
@@ -103,11 +127,16 @@ control to walk. The eye hides the interface. Escape brings it back or closes a 
   pedestrians and policy effects. `landmarks.ts` renders construction at the waterfront.
 - `tests/eras.test.ts` covers branching runs, costs, effects, hearings and save migration.
   `tests/geometry.test.ts` checks the spire and deterministic district upgrades.
+- `src/city/channel.ts`, `records.ts`, `confidant.ts` and `radio.ts` handle the private line,
+  field deductions, live advice and the story interface.
+- `src/slice/operator.ts`, `relay.ts` and `streets.ts` add the animated protagonist, field
+  destinations and street fixtures. The renderer approximates nearby building reflections
+  and uses a lighter path on small displays and software WebGL.
 
 ## Verification
 
 Run `npm test` and `npm run single`. With Playwright available and `npm run preview -- --port 4179`
-running, create a screenshot directory and pass it to `node scripts/cityplay.mjs` and
-`node scripts/sliceshots.mjs`. For a system Chromium set `CHROMIUM_PATH` to its executable.
+running, create a screenshot directory and pass it to `node scripts/cityplay.mjs`,
+`node scripts/sliceshots.mjs` and `node scripts/storyplay.mjs`. For a system Chromium set `CHROMIUM_PATH` to its executable.
 On software WebGL set `STEP_FRAMES=1` to render on demand at each capture. This checks the
 game state and individual frames. Use normal playback to evaluate motion and frame rate.

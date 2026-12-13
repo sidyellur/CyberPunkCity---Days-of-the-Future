@@ -46,8 +46,8 @@ export function governHtml(s: CityState): string {
   const enacted = g.enacted.length ? `<label>In force</label><ul class="enacted">${g.enacted.map(id => `<li>${INITIATIVES[id].title}</li>`).join('')}</ul>` : '';
   return `<div class="head"><h3>Govern</h3><button data-act="govern" class="x" aria-label="Close">✕</button></div>
     ${strike}
-    <div class="trust"><div class="row"><b>Trust in the Architect</b><i class="${mood(g.trust)}">${Math.round(g.trust)}</i></div>${bar(g.trust / 100, mood(g.trust))}
-      <p class="note">Trust lifts or drags morale. Below 30 the city stops growing; lower still and people leave.</p></div>
+    <div class="trust"><div class="row"><b>Public trust in city hall</b><i class="${mood(g.trust)}">${Math.round(g.trust)}</i></div>${bar(g.trust / 100, mood(g.trust))}
+      <p class="note">Trust lifts or drags morale. Below 30 growth halves. Below 18 people start leaving.</p></div>
     <label>How much may the Architect do alone?</label><div class="seg four">${levels}</div><p class="note">${AUTONOMY[g.autonomy].desc}</p>
     <label>Citizens</label>${groups}
     ${policies}${enacted}`;

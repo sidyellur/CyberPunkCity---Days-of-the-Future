@@ -1,6 +1,7 @@
 // Layer 4. A city can take either path at each milestone. These decisions belong
 // to the player even when the Architect has authority to build whole districts.
 import { canAfford, emit, pay, type CityState, type Cost } from './model';
+import { caseGoal } from './channel';
 import type { Effect } from './governance';
 
 export type ProjectId = 'canopy' | 'fusion' | 'arcology' | 'foundry' | 'forum' | 'sentinel' | 'tether' | 'ark';
@@ -58,7 +59,7 @@ export const PROJECTS: Record<ProjectId, Project> = {
   },
   forum: {
     name: 'Open Forum',
-    desc: 'Give citizens and rival envoys a direct line to the Architect.',
+    desc: 'Let residents and visiting envoys petition city hall in person.',
     effect: '+10 trust, +30 rival relations on opening, −10% commerce credits.',
     cost: { credits: 1700, alloy: 1000, data: 90 }, time: 60,
     modifiers: { trust: 10, out: { credits: 0.9 } },
@@ -189,7 +190,7 @@ export const ERAS: Era[] = [
 ];
 
 const current = (s: CityState) => ERAS[s.era.completed.length];
-export const eraGoals = (s: CityState): Goal[] => current(s).goals(s);
+export const eraGoals = (s: CityState): Goal[] => [...current(s).goals(s), ...caseGoal(s)];
 const unmetGoal = (s: CityState) => eraGoals(s).find(g => g.value < g.target);
 
 export function projectStatus(s: CityState, id: ProjectId): string | null {
@@ -256,7 +257,7 @@ export function ending(s: CityState): { title: string; text: string } | null {
   const street = power === 'canopy' ? 'Orchards bloom' : 'A second sun burns';
   const skyline = city === 'arcology' ? 'above streets suspended in the clouds.' : 'above factories that can rebuild themselves.';
   const publicLife = government === 'forum'
-    ? 'Even now, an apprentice can stand in the Forum and challenge the Architect.'
+    ? 'Even now, an apprentice can stand in the Forum and challenge your decisions.'
     : 'The Architect knows the name of every citizen who looks up.';
   const horizon = launch === 'ark'
     ? 'Tonight the first message arrives from your settlers. They want to design their own city.'

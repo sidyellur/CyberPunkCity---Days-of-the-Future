@@ -52,10 +52,10 @@ export class Soundscape {
     this.weather!.gain.setTargetAtTime(rain ? (walking ? 0.065 : 0.026) : 0.008, this.ctx.currentTime, 0.3);
   }
 
-  cue(kind: 'good' | 'warn' | 'click') {
+  cue(kind: 'good' | 'warn' | 'click' | 'radio') {
     const c = this.ctx;
     if (!c || !this.enabled) return;
-    const tones = kind === 'good' ? [440, 659, 880] : kind === 'warn' ? [330, 247] : [740];
+    const tones = kind === 'radio' ? [523, 784, 1046, 659] : kind === 'good' ? [440, 659, 880] : kind === 'warn' ? [330, 247] : [740];
     tones.forEach((hz, i) => {
       const osc = c.createOscillator(), env = c.createGain();
       const t = c.currentTime + i * 0.1;

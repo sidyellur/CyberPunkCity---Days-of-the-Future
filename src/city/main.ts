@@ -1,5 +1,10 @@
 // Game shell: the 3D city, the brief flow, the Architect's proposals and the HUD.
 import './game.css';
+import './radio.css';
+import { currentCall, checkRecord, openChannel, inspectRelay, relaySite, respond } from './channel';
+import { radioBadge, radioPanel, Page } from './radio';
+import type { Topic } from './confidant';
+import { createRelay } from '../slice/relay';
 import * as THREE from 'three';
 import {
   CityState, Intent, Character, Cost, ResKey, SIZE, CENTRE, DT, INTENTS, INTENT_ORDER, CHARACTERS, CHARACTER_ORDER, MAX_LEVEL,
@@ -69,6 +74,10 @@ function boot(st: NonNullable<typeof stage>): void {
   const life = createLife(scene, shared, reduced);
   const monuments = createLandmarks(scene, shared, reduced);
   const audio = new Soundscape();
+  const relay = createRelay(scene,reduced);
+  let page: Page = 'case';
+  let topic: Topic = 'build';
+  let notified = -1;
   let labels = false;
   let vista = 0;
   let hidden = false;
@@ -103,7 +112,7 @@ function boot(st: NonNullable<typeof stage>): void {
   let running = false;
   let paused = false;
   let speed = 1;
-  let overlay: 'intro' | 'menu' | 'end' | 'settings' | 'guide' | 'replace' | 'legacy' | null = 'intro';
+  let overlay: 'intro' | 'menu' | 'end' | 'settings' | 'guide' | 'replace' | 'legacy' | 'radio' | null = 'intro';
   /** The war outcome the player has already been shown, so the end screen appears once. */
   let shownOver: string | null = null;
   let selected = -1;
@@ -304,10 +313,11 @@ function boot(st: NonNullable<typeof stage>): void {
       + stat('citizens', 'Citizens', fmt(state.citizens) + '/' + fmt(r.housing), 'Citizens / homes', state.citizens >= r.housing)
       + stat('jobs', 'Jobs', fmt(r.employed) + '/' + fmt(r.workers), 'Workers employed / workforce')
       + stat('morale', 'Morale', Math.round(state.morale) + '%', 'Morale drives output and growth', state.morale < 35)
-      + stat('trust', 'Trust', fmt(state.gov.trust), 'Trust in the Architect', state.gov.trust < 30) + threatChip(state);
+      + stat('trust', 'Trust', fmt(state.gov.trust), 'Public trust in city hall', state.gov.trust < 30) + threatChip(state);
   }
 
   function architectHtml(): string {
+    if (relay.active) return '';
     const a = advice;
     const o = currentObjective(state);
     const objective = o >= 0 ? `<div class="objective"><b>Objective ${o + 1}/${OBJECTIVES.length}</b>${OBJECTIVES[o].text}</div>` : '<div class="objective"><b>All objectives met</b>The city is yours to shape.</div>';
@@ -411,6 +421,28 @@ function boot(st: NonNullable<typeof stage>): void {
     setHtml('chips', topHtml());
     setHtml('architect', architectHtml());
     setHtml('era', eraButton(state));
+    const call = currentCall(state);
+    if (call && notified !== state.channel!.history.length) {
+      notified = state.channel!.history.length;
+      if (notified > 0 && !overlay) {
+        toast('Private line · ' + call.title, 'info');
+        audio.cue('radio');
+      }
+    }
+    $('radio').classList.toggle('incoming', !!call);
+    setHtml('radio', radioBadge(state));
+    $('pov').hidden = !st.walking;
+    setHtml('pov', icon('focus') + (st.thirdPerson ? 'First person' : 'Third person'));
+    $('track').hidden = !relay.active;
+    if (relay.active) {
+      const distance = relay.distance(st.walkPosition);
+      const near = distance <= 3;
+      const goal = near ? 'Read relay' : 'Reach the amber relay';
+      setHtml('track', `<button data-act="read" ${near ? 'class="primary"' : 'disabled'}>${goal} · ${Math.ceil(distance)} m
+        <small>${near ? (st.touch ? 'Tap to inspect' : 'Press E to inspect') : st.touch ? 'Drag to turn · Hold to walk' : 'WASD to walk · Drag to turn'}</small></button>
+        <button data-act="field" aria-label="Restart walk" title="Restart walk">↻</button>
+        <button data-act="radio" aria-label="Return to call">${icon('close')}</button>`);
+    }
     if (!panel) setHtml('site', siteHtml());
     else if (force || performance.now() - govT > 600) {
       govT = performance.now();
@@ -425,7 +457,7 @@ function boot(st: NonNullable<typeof stage>): void {
     $('speed').textContent = `${speed}×`;
     setHtml('view', st.walking ? icon('city') + 'Skyline' : icon('street') + 'Street');
     $('ui').classList.toggle('walking', st.walking);
-    $('message').hidden = !(state.gov.pending && (panel || selected >= 0));
+    $('message').hidden = !(state.gov.pending && (panel || selected >= 0 || relay.active));
     $('ui').classList.toggle('clean', hidden);
     $('restore').hidden = !hidden;
   }
@@ -436,6 +468,11 @@ function boot(st: NonNullable<typeof stage>): void {
     $('ui').inert = !!overlay;
     st.canvas.inert = !!overlay;
     const finale = ending(state);
+    el.classList.toggle('firstCall', st.portrait);
+    if (overlay === 'radio') {
+      el.innerHTML = radioPanel(state,page,topic);
+      return;
+    }
     if (overlay === 'end') el.innerHTML = endHtml(state);
     else if (overlay === 'intro') el.innerHTML = titleScreen(mode, !!load(), vista, audio.enabled);
     else if (overlay === 'menu' || overlay === 'settings') el.innerHTML = settings(running, st.glow, st.rain.visible, audio.enabled, labels);
@@ -443,6 +480,7 @@ function boot(st: NonNullable<typeof stage>): void {
     else if (overlay === 'replace') el.innerHTML = replaceCity(mode);
     else if (overlay === 'legacy' && finale) el.innerHTML = `<div class="card"><label>2250 &nbsp; / &nbsp; City legacy</label>
       <h1>${finale.title}</h1><p>${finale.text}</p><p class="note">${state.era.completed.map(id => PROJECTS[id].name).join(' · ')}</p>
+      ${state.channel && currentCall(state) ? '<button class="wide primary" data-act="radio">Take the last call</button>' : ''}
       <div class="btns"><button class="primary" data-act="resume">Keep building</button><button data-act="walk">Walk the city</button></div></div>`;
     else el.innerHTML = '';
   }
@@ -467,6 +505,10 @@ function boot(st: NonNullable<typeof stage>): void {
 
   function clearScene(): void {
     for (const [, r] of raised) { scene.remove(r.block.root, r.label); disposeBlock(r.block); r.label.material.dispose(); }
+    relay.close();
+    st.portrait = false;
+    notified = -1;
+    page = 'case'; topic = 'build';
     raised.clear();
     $('toasts').replaceChildren();
     hover = selected = -1;
@@ -488,6 +530,13 @@ function boot(st: NonNullable<typeof stage>): void {
     eraIndex = state.era.completed.length;
     mode = state.war?.difficulty ?? 'peace';
     ambience();
+    if (state.channel?.history.length === 0) {
+      overlay = 'radio';
+      st.thirdPerson = true;
+      st.portrait = true;
+      st.setView(true);
+      audio.cue('radio');
+    }
     shownOver = state.war?.over ?? null;
     sync(true);
     advice = advise(state);
@@ -496,12 +545,83 @@ function boot(st: NonNullable<typeof stage>): void {
     render(true);
   }
 
+  function radio(destination: Page = 'case') {
+    relay.close();
+    st.walkHold = false;
+    page = destination;
+    overlay = 'radio';
+    overlayHtml();
+    render(true);
+  }
+
+  function hangup() {
+    overlay = null;
+    overlayHtml();
+    render(true);
+  }
+
+  function readRelay() {
+    if (!relay.active || relay.distance(st.walkPosition) > 3 || !inspectRelay(state)) return;
+    save();
+    audio.cue('good');
+    radio(state.channel?.review ? 'review' : 'case');
+  }
+
   // ---------- Actions ----------
   function act(el: HTMLElement): void {
     const k = el.dataset.k ?? '';
     if (el.dataset.act !== 'clear') confirmClear = false;
     audio.cue('click');
     switch (el.dataset.act) {
+      case 'radio': radio(); return;
+      case 'hangup': hangup(); return;
+      case 'topic': topic = k as Topic; radio('ask'); return;
+      case 'page': radio(k as Page); return;
+      case 'pov': st.thirdPerson = !st.thirdPerson; break;
+      case 'deduce': {
+        const right = checkRecord(state,Number(el.dataset.n),Number(el.dataset.o));
+        audio.cue(right ? 'good' : 'warn');
+        save();
+        radio(right ? 'case' : 'review');
+        return;
+      }
+      case 'answer': {
+        const first = state.channel?.history.length === 0;
+        const choice = Number(el.dataset.o);
+        const error = respond(state,Number(el.dataset.n),choice);
+        if (error) { toast(error,'warn'); return; }
+        advice = advise(state);
+        sync();
+        save();
+        audio.cue('good');
+        if (first) {
+          st.portrait = false;
+          st.setView(false);
+          hangup();
+          if (choice === 1) openPanel('map');
+          else toast('Farms approved · Your seal is on the plans', 'info');
+        } else radio('reply');
+        return;
+      }
+      case 'follow':
+        st.setView(false);
+        hangup();
+        if (k === 'inspect') {
+          openPanel(null);
+          selected = advice.site;
+          if (advice.kind === 'brief') draft = { intent: advice.intent!, character: advice.character! };
+          focus(selected);
+        } else openPanel(k as Panel);
+        break;
+      case 'field': {
+        const site = relaySite(state);
+        if (site < 0) return;
+        const dest = relay.start(site);
+        st.setView(true, dest);
+        hangup();
+        break;
+      }
+      case 'read': readRelay(); return;
       case 'era': case 'map': case 'govern': case 'war':
         openPanel(panel === el.dataset.act ? null : el.dataset.act);
         return;
@@ -575,7 +695,8 @@ function boot(st: NonNullable<typeof stage>): void {
         if (!confirmClear) confirmClear = true;
         else { confirmClear = false; attempt(clearSite(state, selected)); }
         break;
-      case 'message': case 'close': openPanel(null); return;
+      case 'message': if (relay.active) st.setView(false); openPanel(null); return;
+      case 'close': openPanel(null); return;
       case 'mode': mode = modes[(modes.indexOf(mode) + Number(k) + modes.length) % modes.length]; overlayHtml(); break;
       case 'posture': warAct(w => setPosture(w, k as Posture)); break;
       case 'fleet': warAct(w => { const n = Number(el.dataset.o); return n > 0 ? commissionFleet(state, w, n) : standDownFleet(w, -n); }); break;
@@ -592,7 +713,13 @@ function boot(st: NonNullable<typeof stage>): void {
         overlayHtml();
         break;
       case 'resume': overlay = running ? null : 'intro'; overlayHtml(); break;
-      case 'new': start(newGame(1 + Math.floor(Math.random() * 9999), mode)); save(); break;
+      case 'new': case 'free': {
+        const city = newGame(1 + Math.floor(Math.random() * 9999), mode);
+        if (el.dataset.act === 'new') city.channel = openChannel();
+        start(city);
+        save();
+        break;
+      }
       case 'continue': { const s = load(); if (s) start(s); break; }
     }
     render(true);
@@ -681,6 +808,7 @@ function boot(st: NonNullable<typeof stage>): void {
     ($('walk-hold') as HTMLElement).hidden = !(street && st.touch);
     flyTo = null;
     if (street) openPanel(null);
+    else relay.close();
     ambience();
     if (street) hover = -1;
     lotLines.visible = !street;
@@ -712,7 +840,13 @@ function boot(st: NonNullable<typeof stage>): void {
     render(true);
   });
   addEventListener('keydown', e => {
+    if (!e.repeat && running && !overlay && !hidden) {
+      if (e.code === 'KeyQ') { radio(); return; }
+      if (st.walking && e.code === 'KeyV') { st.thirdPerson = !st.thirdPerson; render(true); return; }
+      if (st.walking && e.code === 'KeyE') { readRelay(); return; }
+    }
     if (e.key === 'Escape') {
+      if (st.portrait) return;
       if (overlay === 'end' || overlay === 'intro') return;
       if (overlay) {
         overlay = running ? (overlay === 'guide' ? 'menu' : null) : 'intro';
@@ -799,6 +933,7 @@ function boot(st: NonNullable<typeof stage>): void {
     adviceMarker.scale.setScalar(1 + (reduced ? 0 : Math.sin(now / 300) * 0.03));
     if (flyTo) panToSite(1 - Math.exp(-simDelta * 8));
     if (!running && !reduced) composition(camera, controls, vista, now / 1000);
+    relay.update(camera,now / 1000);
     monuments.update(landmarks(state), clock);
     life.update(running ? clock : now / 1000, camera, running ? state.citizens : 1600, state.gov.policies.oversight, !!state.gov.strike, st.glow, st.rain.visible);
     st.frame(dt, now / 1000, rising, spire.structure, spire.top, rising.length > 0 || state.archUp > 0);

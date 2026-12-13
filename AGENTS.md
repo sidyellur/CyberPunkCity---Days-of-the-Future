@@ -26,8 +26,12 @@ The engine never imports three.js. The shell (`src/city/main.ts`) is the only pl
 it relies on exactly this from the visuals side:
 
 - `createStage(canvas, reducedMotion)` returning a `Stage` with `scene`, `camera`, `controls`,
-  `shared`, `canvas`, `rain`, `glow`, `touch`, `walking`, `walkHold`, `setView(street, destination?)`, `onView`,
+  `shared`, `canvas`, `rain`, `glow`, `touch`, `walking`, `walkHold`, `walkPosition`, `thirdPerson`,
+  `portrait`, `setView(street, destination?)`, `onView`,
   `invalidateShadows()`, `pick(clientX, clientY)` (ground point) and `frame(dt, t, rising, spire, spireTop, busy)`.
+  A destination with `x,z` selects a district corner. Adding `yaw` sets an exact street pose.
+- `createRelay(scene, reduced)` exposes `active`, `start(site)` returning the street pose, `distance(position)`,
+  `update(camera,time)` and `close()`. The shell checks proximity before sending evidence to the engine.
 - `buildBlock(shared, bx, bz, seed, style, falloff)` returning a `Block` whose `structures` each
   have `height`, `p`, `from`, `start`, `rise`, `done`, `x`, `z`, `radius`.
   **The same `(bx, bz, seed)` must always give the same lots in the same order**, whatever the
@@ -66,7 +70,8 @@ npm test           # simulation tests, including two scripted players
 npm run build
 node scripts/cityplay.mjs <screenshot-dir>     # needs `npx vite preview --port 4179` running
 node scripts/sliceshots.mjs <screenshot-dir>
+node scripts/storyplay.mjs <screenshot-dir>
 ```
 
-The two browser scripts drive the game and the visual slice in headless Chromium and save
+The browser scripts drive the game, story and visual slice in headless Chromium and save
 screenshots. Look at the screenshots; do not report a visual change as done without them.

@@ -3,6 +3,7 @@
 
 import type { ConflictState } from './conflict';
 import type { EraState } from './eras';
+import type { Channel } from './channel';
 
 export const SIZE = 9; // blocks per side; the centre block is the Architect's plaza
 export const CENTRE = (SIZE * SIZE - 1) / 2;
@@ -164,6 +165,8 @@ export interface CityState {
   gov: GovState;
   mods: Mods;
   era: EraState;
+  /** Absent on legacy saves and in free build. */
+  channel?: Channel;
   /** Rival cities and the war with them (rules in conflict.ts). Null or absent in a peaceful city. */
   war?: ConflictState | null;
 }

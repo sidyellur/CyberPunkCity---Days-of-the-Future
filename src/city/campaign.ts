@@ -36,7 +36,7 @@ export function eraPanel(s: CityState, cost: (c: Cost) => string) {
     ${finale ? `<h4>${finale.title}</h4><p>${finale.text}</p>` :
       s.era.active ? `<label>Entering ${ERAS[index + 1].year}</label>` :
       `<label>Next era &nbsp; / &nbsp; ${ERAS[index + 1].name}</label>${requirements}
-       <p class="note">Meet these goals, then commission one permanent landmark. The other design will be retired.</p>${choices}`}
+       <p class="note">Meet these goals, then commission one permanent landmark. The other design will be retired.</p>${goals.some(g => g.label === 'Private calls' && g.value < g.target) ? '<button class="wide" data-act="radio">Open private line</button>' : ''}${choices}`}
     ${works}`;
 }
 

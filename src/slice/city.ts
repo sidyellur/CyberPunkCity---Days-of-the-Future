@@ -1,7 +1,7 @@
 // Procedural district: every tower, sign and street is generated from a seed and an intent.
 import * as THREE from 'three';
-import { Facade, glazing, shadow, steel, footprint, disc } from './facade';
-import { nexus, reactor, Section, tower } from './architecture';
+import { Facade, glazing, districtGlass, shadow, steel, footprint, disc } from './facade';
+import { frontage, nexus, reactor, Section, tower } from './architecture';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 export const BLOCKS = 9;
@@ -188,6 +188,7 @@ function canopy(): THREE.BufferGeometry {
 }
 
 export interface Shared {
+  reflections?: ReturnType<typeof districtGlass>;
   leaves: THREE.CanvasTexture;
   windows: THREE.MeshStandardMaterial[];
   neon: THREE.MeshBasicMaterial;
@@ -208,7 +209,8 @@ export function createShared(): Shared {
     [['#ff9a50', '#ffd9a0', '#ff5a4d'], 0.2], // industrial
     [['#9ff6ff', '#ffffff', '#2ee6ff'], 0.88], // reactor halls
   ];
-  const windows = sets.map(([hues, lit]) => glazing(rng, hues, lit));
+  const reflections = districtGlass(mulberry(377), BLOCKS, PITCH);
+  const windows = sets.map(([hues, lit]) => glazing(rng, hues, lit, reflections));
   const signColors = [CYAN, MAGENTA, AMBER, GREEN, VIOLET, 0xff5a4d];
   const signs: Shared['signs'] = [];
   for (let i = 0; i < 12; i++) {
@@ -220,9 +222,9 @@ export function createShared(): Shared {
     signs.push({ mat, vertical, color });
   }
   const ground = new THREE.MeshStandardMaterial();
-  const spire = glazing(rng, ['#bfe9ff', '#ffbb78', '#ffffff'], .44);
+  const spire = glazing(rng, ['#bfe9ff', '#ffbb78', '#ffffff'], .44, reflections);
   return {
-    windows, signs, ground, spire, sprite: glowSprite(), leaves: leafSpray(),
+    windows, signs, ground, spire, reflections, sprite: glowSprite(), leaves: leafSpray(),
     neon: new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }),
   };
 }
@@ -248,6 +250,7 @@ export interface Structure {
 }
 
 export interface Block {
+  reflection?: (s: Structure, p: number) => void;
   bx: number;
   bz: number;
   root: THREE.Group;
@@ -259,6 +262,27 @@ export interface Block {
 
 export const blockCenter = (bx: number, bz: number) => ({ x: ORIGIN + (bx + 0.5) * PITCH, z: ORIGIN + (bz + 0.5) * PITCH });
 export const MID = (BLOCKS - 1) / 2;
+
+// Street-level details are generated when first approached. Looking down
+// at the skyline doesn't allocate or submit hundreds of distant shopfronts.
+class DoorLOD extends THREE.LOD {
+  private near = new THREE.Group();
+  constructor(base: Section, private readonly create: () => THREE.Mesh) {
+    super();
+    this.position.set(base.cx,3,base.cz);
+    this.addLevel(this.near,0);
+    this.addLevel(new THREE.Group(),105,.11);
+  }
+
+  override update(camera: THREE.Camera) {
+    super.update(camera);
+    if (!this.near.visible || this.near.children.length) return;
+    const mesh = this.create();
+    mesh.position.copy(this.position).negate();
+    this.near.add(mesh);
+    mesh.updateMatrixWorld();
+  }
+}
 
 function buildTower(sections: Section[], rng: () => number, shared: Shared, bodyMat: THREE.Material, accent: THREE.Color, signDensity: number, isSpire: boolean, district?: BlockStyle['district']) {
   const edges = sections.map(s => new THREE.EdgesGeometry(new THREE.BoxGeometry(s.w, s.h, s.d)).translate(s.cx, s.y0 + s.h / 2, s.cz));
@@ -312,6 +336,15 @@ function buildTower(sections: Section[], rng: () => number, shared: Shared, body
   const body = f.mesh(bodyMat);
   if (district === 'power') body.position.set(base.cx, 0, base.cz);
   group.add(body);
+  if (!isSpire && district !== 'power') {
+    const seed = rng() * 1e9;
+    group.add(new DoorLOD(base, () => {
+      const detail = mulberry(seed);
+      const doors = new Facade(detail);
+      frontage(doors,base,detail,accent,district,PITCH);
+      return doors.mesh(bodyMat);
+    }));
+  }
 
   const holoMat = new THREE.LineBasicMaterial({ color: isSpire ? 0xffffff : 0x2ee6ff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
   const holo = new THREE.LineSegments(mergeGeometries(edges), holoMat);
@@ -443,10 +476,25 @@ export function buildBlock(shared: Shared, bx: number, bz: number, seed: number,
   trees.castShadow = trees.receiveShadow = true;
   root.add(trees);
 
-  return { bx, bz, root, structures, decals, trees, treeBase };
+  const block: Block = { bx, bz, root, structures, decals, trees, treeBase };
+  const grid = shared.reflections;
+  if (grid) {
+    const paint = grid.claim(bx,bz);
+    block.reflection = (s, p) => {
+      // One tower can occupy the whole site, a pair of quarters, or just one.
+      for (let q=0; q<4; ++q) {
+        if (s.x !== cx && (s.x > cx) !== !!(q & 1)) continue;
+        if (s.z !== cz && (s.z > cz) !== !!(q & 2)) continue;
+        paint(q, s.color, s.trees[1] ? 0 : s.height*p);
+      }
+    };
+    for (const s of structures) block.reflection(s,0);
+  }
+  return block;
 }
 
 export function disposeBlock(block: Block): void {
+  if (block.reflection) for (const s of block.structures) block.reflection(s,0);
   block.root.traverse(o => {
     const mesh = o as THREE.Mesh;
     if (mesh.geometry) mesh.geometry.dispose();
@@ -507,6 +555,7 @@ function show(block: Block | null, s: Structure, index: number, p: number): void
     s.group.position.y = -(s.height + 3) * (1 - p);
   }
   if (!block) return;
+  block.reflection?.(s,p);
   const r = s.radius * 3.4 * p;
   block.decals.setMatrixAt(index, scratch.makeScale(r, 1, r).setPosition(s.x, 0.12, s.z));
   block.decals.instanceMatrix.needsUpdate = true;

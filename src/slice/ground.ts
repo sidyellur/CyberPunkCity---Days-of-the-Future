@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Block, Shared, BLOCK, BLOCKS, MID, PITCH, blockCenter, lampSpots, mulberry } from './city';
 import { createHarbor, QUAY } from './harbor';
+import { createStreets } from './streets';
 
 function surface(size: number) {
   const c = document.createElement('canvas');
@@ -15,7 +16,7 @@ function surface(size: number) {
 // One 82 m block. The road occupies the outside seven metres on each side.
 // Draw in metres so that islands, traffic, lights and paint agree at street level.
 function paving(small: boolean) {
-  const { g, texture } = surface(small ? 768 : 1536);
+  const { g, texture } = surface(small ? 1024 : 2048);
   const rng = mulberry(965);
   const rect = (color: string, x: number, z: number, w: number, d: number) => {
     g.fillStyle = color;
@@ -37,6 +38,12 @@ function paving(small: boolean) {
       rect('#161921a0', x + 0.26, z + 0.26, 0.14, 0.14);
     }
   }
+  // Poured inserts, polished edges and patches over buried services.
+  for (let i = 0; i < 160; i++) {
+    const x = Math.floor(rng() * 24) * 2 - 24, z = Math.floor(rng() * 24) * 2 - 24;
+    rect(i % 3 ? '#8996a008' : '#111b2220', x + .05, z + .05, 1.8, 1.9);
+    rect('#1b212990', x + .16, z + .16, .25, .09);
+  }
   // Expansion joints between the four foundation rafts. Cable trunks and
   // recessed connection bays align with the planned tower footprints.
   for (let i = 0; i < 4; i++) {
@@ -53,6 +60,17 @@ function paving(small: boolean) {
   }
   for (let side = 0; side < 4; side++) {
     g.rotate(Math.PI / 2);
+    // Tactile pedestrian route and the lamp column footings.
+    rect('#a6874f', -31, 31, 62, .31);
+    rect('#423b2a', -31, 31.1, 62, .045);
+    rect('#423b2a', -31, 31.21, 62, .045);
+    for (const x of [-20, 0, 20]) {
+      const contact = g.createRadialGradient(x, 30.8, .15, x, 30.8, 1.45);
+      contact.addColorStop(0, '#080a10ef');
+      contact.addColorStop(1, '#04070b00');
+      g.fillStyle = contact;
+      g.fillRect(x - 1.45, 29.35, 2.9, 2.9);
+    }
     // Raised curb, linear drainage and maintenance hatches.
     for (let i = -34; i < 34; i += 2) {
       rect('#535967', i, 32, 1.92, 1.86);
@@ -77,6 +95,12 @@ function paving(small: boolean) {
         g.restore();
       }
     }
+    for (const x of [-31.8, 29.2]) {
+      rect('#c79347', x, 32.4, 2.6, 1.22);
+      for (let i = 0; i < 16; i++) for (let j = 0; j < 7; j++) {
+        rect('#64462e', x + .12 + i * .15, 32.5 + j * .16, .076, .089);
+      }
+    }
     // Aggregate, lane wear, fresh tar repairs.
     rect('#151a23', -32, 34, 64, 0.38);
     for (const z of [34.9, 36.5, 38.4, 40]) {
@@ -88,6 +112,32 @@ function paving(small: boolean) {
       g.fillRect(-41, z - 0.72, 82, 1.44);
     }
     for (let i = 0; i < 25; i++) rect('#181d273e', rng() * 52 - 26, 34.5 + rng() * 5, 0.25 + rng() * 3, 0.15 + rng() * 1.3);
+    // Worn asphalt and irregular tar snakes along previous repair cuts.
+    for (let i = 0; i < 19; i++) {
+      g.beginPath();
+      let x = rng() * 52 - 26, z = 35.35 + rng() * 5;
+      g.moveTo(x, z);
+      const length = 5 + rng() * 18;
+      for (let j = 0; j < length; j++) {
+        x += .08 + rng() * .24;
+        z += rng() * .36 - .18;
+        g.lineTo(x, z);
+      }
+      g.lineWidth = .04 + rng() * .08;
+      g.strokeStyle = i % 2 ? '#101821ad' : '#6f768044';
+      g.stroke();
+    }
+    // Cast iron covers, treads and recessed storm drains.
+    for (const x of [-12, 14]) {
+      const z = x < 0 ? 36.27 : 39.14;
+      for (const [radius, color] of [[.58, '#181d22'], [.5, '#5a6069'], [.44, '#242b30']] as const) {
+        g.beginPath(); g.arc(x, z, radius, 0, 2 * Math.PI);
+        g.fillStyle = color; g.fill();
+      }
+      for (let j = -2; j <= 2; j++) rect('#515c62', x - .3, z + j * .12, .6, .055);
+      rect('#0e171d', x - .8, 34, 1.6, .48);
+      for (let j = -6; j <= 6; j++) rect('#464e53', x + j * .12, 34, .055, .49);
+    }
     // Zebra crossings wrap into the neighboring tile.
     for (const x of [-31.8, 29.2]) {
       for (let i = 0; i < 7; i++) rect('#abb1b4', x, 34.55 + i * 0.95, 2.6, 0.48);
@@ -101,8 +151,12 @@ function paving(small: boolean) {
       g.moveTo(-22, z); g.lineTo(-19, z);
       g.moveTo(-21, z - 0.45); g.lineTo(-22.35, z); g.lineTo(-21, z + 0.45);
       g.lineWidth = 0.21;
-      g.strokeStyle = '#a2a6ad';
+      g.strokeStyle = '#bdc3c6';
       g.stroke();
+    }
+    // Scuffs and water streaks break up the paint and road aggregate.
+    for (let i = 0; i < 1800; i++) {
+      rect(i % 3 ? '#11151e7d' : '#565c6449', rng() * 68 - 34, 32 + rng() * 9, rng() * .24, rng() * .094);
     }
   }
   texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
@@ -142,7 +196,75 @@ function lamps() {
   return texture;
 }
 
-const lightMaps = new WeakMap<Shared, ReturnType<typeof surface>>();
+// A low-resolution environmental occlusion field replaces an additional
+// shadow render on mobile. Red is direct sun occlusion and green is the
+// loss of skylight near street walls. Blue marks occupied ground.
+function streetShade() {
+  const { g, texture } = surface(384);
+  texture.colorSpace = THREE.NoColorSpace;
+  const scale = g.canvas.width / (2 * QUAY);
+  g.setTransform(scale, 0, 0, scale, g.canvas.width / 2, g.canvas.height / 2);
+  let sites: Block[] = [];
+  let revisions: number[] = [];
+  function shade(x: number, z: number, w: number, d: number, h: number) {
+    if (h < 2) return;
+    // Project the silhouette along the late sun's azimuth. Taper towards
+    // the roof so the spire and stepped towers cast thinner shadows.
+    const u = x + h * 3.12, v = z + h * 2.74;
+    g.fillStyle = '#d80000';
+    g.beginPath();
+    g.moveTo(x-w, z-d); g.lineTo(x+w, z-d);
+    g.lineTo(u+w*.54, v-d*.54); g.lineTo(u+w*.54, v+d*.54);
+    g.lineTo(u-w*.54, v+d*.54); g.lineTo(x-w, z+d);
+    g.fill();
+    g.fillStyle = '#003000';
+    for (const margin of [4, 10, 16]) {
+      g.fillRect(x - w - margin, z - d - margin, 2 * (w + margin), 2 * (d + margin));
+    }
+    g.fillStyle = '#0000ff';
+    g.fillRect(x - w, z - d, 2*w, 2*d);
+  }
+  function quantized(i: number) {
+    let sum = 0;
+    for (const s of sites[i].structures) sum += Math.floor(s.p * 4);
+    return sum;
+  }
+  function repaint() {
+    g.globalCompositeOperation = 'source-over';
+    g.fillStyle = '#000';
+    g.fillRect(-QUAY, -QUAY, QUAY * 2, QUAY * 2);
+    g.globalCompositeOperation = 'lighter';
+    shade(0, 0, 24, 24, 270);
+    sites.forEach((block, index) => {
+      revisions[index] = quantized(index);
+      const c = blockCenter(block.bx, block.bz);
+      for (const s of block.structures) {
+        if (!s.group) continue;
+        shade(s.x, s.z, Math.min(s.radius, 28 - Math.abs(c.x - s.x)),
+          Math.min(s.radius, 28 - Math.abs(c.z - s.z)), s.height * s.p);
+      }
+    });
+    texture.needsUpdate = true;
+  }
+  return {
+    texture,
+    update(blocks: Block[]) {
+      sites = blocks;
+      revisions = [];
+      repaint();
+    },
+    frame() {
+      for (let i = 0; i < sites.length; i++) {
+        if (revisions[i] !== quantized(i)) { repaint(); break; }
+      }
+    },
+  };
+}
+
+const lightMaps = new WeakMap<Shared, ReturnType<typeof surface> & {
+  streets: ReturnType<typeof createStreets>;
+  shade: ReturnType<typeof streetShade>;
+}>();
 
 /** Repaint the overhead lighting atlas only when a district changes. */
 export function districtLights(shared: Shared, blocks: Block[], showPads = true) {
@@ -168,9 +290,11 @@ export function districtLights(shared: Shared, blocks: Block[], showPads = true)
   }
   // A painted locator at each available building pad. Populate these on
   // the same atlas as the foundations so clearing a district restores it.
+  const occupied = new Set(blocks.map(b => b.bz * BLOCKS + b.bx));
+  occupied.add(MID * BLOCKS + MID);
+  map.streets.paint(occupied, g);
+  map.shade.update(blocks);
   if (showPads) {
-    const occupied = new Set(blocks.map(b => b.bz * BLOCKS + b.bx));
-    occupied.add(MID * BLOCKS + MID);
     g.fillStyle = '#83bcd3';
     for (let z = 0; z < BLOCKS; z++) for (let x = 0; x < BLOCKS; x++) {
       if (occupied.has(z * BLOCKS + x)) continue;
@@ -218,7 +342,9 @@ export function createGround(scene: THREE.Scene, shared: Shared, small: boolean,
   for (let i = 0; i < uv.count; i++) uv.setXY(i, position.getX(i) / PITCH + 0.5, -position.getZ(i) / PITCH + 0.5);
 
   const atlas = surface(small ? 512 : 1024);
-  lightMaps.set(shared, atlas);
+  const streets = createStreets(scene, shared);
+  const shade = streetShade();
+  lightMaps.set(shared, { ...atlas, streets, shade });
   districtLights(shared, []);
   const grain = grainTexture();
   const light = lamps();
@@ -228,52 +354,109 @@ export function createGround(scene: THREE.Scene, shared: Shared, small: boolean,
   mat.roughness = 0.47;
   mat.emissiveMap = null;
   mat.emissive.set(0);
+  const time = { value: 0 };
+  const rain = { value: 0 };
   mat.onBeforeCompile = shader => {
+    shader.uniforms.shadowField = { value: shade.texture };
+    shader.uniforms.wetTime = time;
+    shader.uniforms.raining = rain;
     shader.uniforms.lampAtlas = { value: light };
     shader.uniforms.blockAtlas = { value: atlas.texture };
     shader.uniforms.grain = { value: grain };
     shader.fragmentShader = `
+      uniform sampler2D shadowField;
+      uniform float wetTime;
+      uniform float raining;
       uniform sampler2D lampAtlas;
       uniform sampler2D blockAtlas;
       uniform sampler2D grain;
     ` + shader.fragmentShader.replace('#include <roughnessmap_fragment>', `
       #include <roughnessmap_fragment>
       vec2 groundPos = (vMapUv - 0.5) * ${PITCH}.0;
-      vec3 noise = texture2D(grain, groundPos / 11.0).rgb - 0.5;
-      float pool = texture2D(grain, groundPos / 517.0).r;
-      float grit = texture2D(grain, groundPos / 71.0).g;
+      vec3 noise = texture2D(grain, groundPos / 10.2).rgb - 0.5;
+      vec3 wear = texture2D(grain, groundPos / 61.4).rgb - 0.5;
+      vec2 film = texture2D(grain, groundPos / 302. + wear.xy * .00088).rg - 0.5;
+      float pool = texture2D(grain, groundPos / 1031. + film * .002).r;
       vec2 pavingUV = abs(fract(vMapUv) - 0.5);
-      float road = smoothstep(0.35, 0.42, max(pavingUV.x, pavingUV.y));
-      // The view from above integrates reflections over a broad area.
-      // Filter small puddles as the user pulls away from the pavement.
+      float edge = max(pavingUV.x, pavingUV.y) * ${PITCH}.0;
+      float paving = smoothstep(27., 28.5, edge);
+      float road = smoothstep(33.89, 34.1, edge);
       float overview = smoothstep(14.0, 133.0, cameraPosition.y);
-      float wet = smoothstep(0.31, 0.79, pool * 0.72 + grit * 0.28);
-      wet = mix(wet, 0.41, overview * 0.76) * (0.25 + 0.75 * road);
-      roughnessFactor = mix(0.78, 0.26, wet) + noise.x * 0.13;
-      diffuseColor.rgb *= 1.0 + noise.y * 0.47 + (grit - 0.5) * 0.23 - wet * 0.35;
+      float range = length(vViewPosition);
+      float closeUp = 1. - smoothstep(10., 65., range);
+      float gutter = smoothstep(33.5, 34., edge) * (1. - smoothstep(34.25, 35., edge));
+      float water = pool + film.r * .4 + wear.g * .16 + noise.y * .074 + gutter * .28;
+      float wet = smoothstep(.28, .85, water) * (.85 + raining * .15);
+      float puddle = smoothstep(.61, .695, water) * (.48 + .52 * raining) * closeUp;
+      wet = mix(wet, 0.47, overview * 0.81) * (.29 + .35 * paving + .36 * road);
+      // The raised curb traps a very thin sheet of rainwater. A shallow
+      // Fresnel reflection reveals the grey-blue sky between passing lights.
+      vec2 variation = (noise.xy * .54 + wear.yz * .32 + film * .19) * (1. - .88 * puddle);
+      if (raining > .5 && range < 28.) {
+        vec2 cell = groundPos * 1.4;
+        vec4 drip = texture2D(grain, (floor(cell) + .5) / 256.);
+        float age = fract(wetTime * 1.31 + drip.z);
+        vec2 radial = fract(cell) - .5 + (drip.xy - .5) * .34;
+        float ring = length(radial) - age * .31;
+        float crest = sin(ring * 135.) * exp(-abs(ring) * 24.) * (1. - age);
+        variation += radial * crest * (1. - smoothstep(8., 28., range)) * puddle;
+      }
+      roughnessFactor = mix(.79, .35, wet) + variation.x * .23 - puddle * .16;
+      diffuseColor.rgb *= 1. + noise.y * .77 + wear.x * .35 + film.g * .14 - wet * .33;
+    `).replace('#include <normal_fragment_maps>', `
+      #include <normal_fragment_maps>
+      normal = normalize(normal + mat3(viewMatrix) * vec3(variation.x, 0., -variation.y) * closeUp * .17);
     `).replace('#include <opaque_fragment>', `
       vec3 groundView = normalize(vec3(cameraPosition.x, -cameraPosition.z, cameraPosition.y) - vec3(groundPos, 0.0));
-      float grazing = 1.0 - groundView.z;
-      vec2 slope = groundView.xy / max(0.12, groundView.z + noise.z * 0.075);
-      vec2 reflected = groundPos - 6.91 * slope + noise.xy * 1.3;
+      float grazing = 1.0 - clamp(groundView.z, 0., 1.);
+      vec2 slope = groundView.xy / max(0.12, groundView.z + variation.y * .094);
+      vec2 reflected = groundPos - 6.91 * slope + variation * 2.5;
       vec3 glint = texture2D(lampAtlas, reflected / ${PITCH}.0 + 0.5).rgb;
       vec3 spill = texture2D(lampAtlas, vMapUv).rgb;
       vec4 contact = texture2D(blockAtlas, groundPos / ${span}.0 + 0.5);
       vec2 signPos = reflected + 1.91 * slope;
       vec3 signs = texture2D(blockAtlas, signPos / ${span}.0 + 0.5).rgb;
-      // Paint near the lot centre stays matte, without a second glint.
+      // Survey paint remains diffuse. Higher illuminated floors reflect
+      // beneath the lobby lights where the asphalt has pooled.
       signs *= smoothstep(.06, .09, length(fract(signPos / ${PITCH}.0 + .5) - .5));
-      // Filter the sun disc on the rougher construction pads. Retain
-      // enough surface texture to read tiny lots in the strongest glare.
-      outgoingLight = totalDiffuse + totalSpecular * (0.21 + road * (0.63 - 0.42 * overview));
-      outgoingLight *= 1.0 - 0.83 * contact.a;
-      outgoingLight += spill * 0.15 + contact.rgb * 0.13;
-      outgoingLight += (glint * 0.48 + signs * 0.35) * (0.23 + wet) * (0.18 + grazing * grazing);
+      vec2 upper = groundPos - 10.4 * slope + variation * 4.2;
+      signs += texture2D(blockAtlas, upper / ${span}.0 + .5).rgb * (.17 + puddle * .33) * closeUp;
+      float fresnel = grazing * grazing;
+      vec3 cover = texture2D(shadowField, groundPos / ${span}.0 + .5, 1.).rgb;
+      vec3 sunScale = vec3(1.) - cover.r * vec3(.36, .26, .18);
+      #ifdef USE_SHADOWMAP
+        sunScale = mix(vec3(1.), sunScale, .35);
+      #endif
+      outgoingLight = totalDiffuse * sunScale * (1. - cover.g * .21);
+      outgoingLight += totalSpecular * (.16 + road * (.56 - .43 * overview)) * (1. - cover.r * .80);
+      float openSky = 1. - texture2D(shadowField, upper / ${span}.0 + .5).b;
+      outgoingLight += vec3(.049, .078, .12) * (.16 + puddle * .91 + wet * .34) * fresnel * (.3 + .7 * openSky);
+      outgoingLight += spill * (.07 + .11 * diffuseColor.r) + contact.rgb * .145;
+      outgoingLight += (glint * .56 + signs * .48) * (.16 + wet + puddle * .57) * (.13 + fresnel);
+      outgoingLight *= 1. - .79 * contact.a;
+      // The survey marks double as visible beacons at high altitude.
+      outgoingLight += contact.rgb * (1. - smoothstep(.05, .12, max(pavingUV.x, pavingUV.y))) * .31 * overview;
+      // Give the traffic pole, bench and service cabinet contact where
+      // the small fixtures sit across the reflective sidewalk.
+      vec2 tile = (fract(vMapUv) - .5) * ${PITCH}.0;
+      vec2 local = abs(tile.x) > abs(tile.y) ? vec2(tile.y, tile.x) * sign(tile.x) : vec2(-tile.x, tile.y) * sign(tile.y);
+      vec2 nearSteel = vec2(min(abs(abs(local.x)-33.46), abs(abs(local.x)-28.)), local.y-33.46);
+      vec2 nearBox = vec2(min(max(0., abs(local.x+8.4)-1.1), max(0., abs(local.x-5.)-.53)), local.y-33.46);
+      outgoingLight *= 1. - .69 * closeUp * (1. - smoothstep(.07, .93, min(length(nearSteel), length(nearBox))));
       #include <opaque_fragment>
     `);
   };
   const ground = new THREE.Mesh(geometry, mat);
   ground.receiveShadow = true;
   scene.add(ground);
-  return createHarbor(scene, grain, reducedMotion);
+  const harbor = createHarbor(scene, grain, reducedMotion);
+  return {
+    frame(t: number, camera: THREE.Camera, raining: boolean) {
+      harbor.frame(t);
+      shade.frame();
+      time.value = reducedMotion ? 0 : t;
+      rain.value = raining ? 1 : 0;
+      streets.frame(camera);
+    },
+  };
 }

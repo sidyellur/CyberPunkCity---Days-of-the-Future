@@ -46,20 +46,21 @@ function utilityRoof(f: Facade, s: Section, rng: () => number, district: BlockSt
     f.prism(disc(x, z, R), top, 1.25, steel);
     top += 1.25;
     const green = district === 'farms';
-    const glass = new THREE.Color(0x205d44);
+    const glass = new THREE.Color(0x287958);
     const pearl = new THREE.Color(0xb2c6c7);
     for (let j = 0; j < 4; ++j) {
       const a = j * Math.PI / 8, b = a + Math.PI / 8;
       const dome = (t: number) => disc(x, z, R * Math.max(.002, Math.cos(t)), 12);
       const y = top + R * Math.sin(a), h = R * (Math.sin(b) - Math.sin(a));
-      f.prism(dome(a), y, h, green ? glass : pearl, green, dome(b));
+      f.prism(dome(a), y, h, green ? glass : pearl, false, dome(b));
       if (green) {
         // The uppermost sash carries a narrow skylight. Steel meridians run
         // across each segment so the profile reads as a glass greenhouse.
         const arch = (t: number, phi: number) => footprint(x+R*Math.cos(t)*Math.sin(phi),
           z+R*Math.cos(t)*Math.cos(phi), .31,.31);
-        for (let i = 0; i < 6; ++i) {
-          const phi = i * Math.PI/3;
+        if (j < 3) f.prism(disc(x,z,R*Math.cos(a)+.09,12),y,.16,j===0 ? ice : steel,j===0);
+        for (let i = 0; i < 12; ++i) {
+          const phi = i * Math.PI/6;
           f.prism(arch(a,phi),y,h,steel,false,arch(b,phi));
         }
       }
@@ -74,11 +75,20 @@ function utilityRoof(f: Facade, s: Section, rng: () => number, district: BlockSt
   const h = 1 + Math.min(3.5, r * .35);
   f.box(x, top, z, w * .51, h, d * .4, shale);
   f.box(x, top+h, z, w * .53, .4, d * .42, steel);
-  for (let i = -1; i <= 1; ++i) {
-    f.box(x + w * .16 * i, top+h+.4, z, w * .11, 1, d * .29, plate);
-    f.box(x + w * .16 * i, top+h+1.4, z, w * .09, .09, d * .24, shadow);
+  const fan = Math.min(w * .053, d * .128);
+  for (const side of [-1,1]) {
+    const a = x + w * .16 * side;
+    f.box(a, top+h+.4, z, w * .13, 1, d * .29, plate);
+    f.prism(disc(a,z,fan,8),top+h+1.4,.17,steel);
+    f.prism(disc(a,z,fan*.88,8),top+h+1.57,.06,shadow);
+    if (r > 7) {
+      f.prism(disc(a,z,fan*.32,6),top+h+1.63,.12,steel);
+      f.box(x+side*w*.263,top,z,.09,h*.86,d*.21,shadow);
+      for (const j of [-1,0,1]) f.box(x+side*w*.266,top+h*(.49+j*.19),z,.22,.09,d*.19,steel);
+    }
   }
-  top += h + 1.5;
+  f.box(x, top+h+.4, z, w*.1, 1.26, d*.21, steel);
+  top += h + 1.75;
   if (district === 'research' || rng() < .46) {
     const mast = (district === 'research' ? 14 : 4) + rng() * 15;
     f.box(x, top, z, 1.2, mast * .34, 1.2, steel);
@@ -123,8 +133,8 @@ export function tower(f: Facade, sections: Section[], rng: () => number, accent:
       f.box(x + off*w, y, z + side*d*.48, coreWidth, h, d*.07 + .8, trim);
       f.box(x + side*w*.48, y, z - off*d, w*.07 + .8, h, Math.min(4, d*.14), shale);
       if (research || shop || defence) {
-        f.box(x+off*w, y+h*.12, z + side*(d*.515+.45), .56, h*.8, .32, light, true);
-        f.box(x+side*(w*.515+.45), y+h*.08, z - off*d, .32, h*.6, .59, light, true);
+        f.box(x+off*w, y+h*.12, z + side*(d*.515+.45), .29, h*.8, .21, light, true);
+        f.box(x+side*(w*.515+.45), y+h*.08, z - off*d, .21, h*.6, .29, light, true);
       }
       if (factory || defence) {
         // Flared piers and loading gates, with orange safety paint.
@@ -143,7 +153,7 @@ export function tower(f: Facade, sections: Section[], rng: () => number, accent:
         f.prism(plan(1.8), t, .45, steel);
         if (farm || rng() < .42) {
           f.prism(plan(1.6), t+.45, .85, leaf);
-          f.prism(plan(1.9), t-.21, .21, farm ? light : amber, true);
+          f.prism(plan(1.9), t-.1, .1, farm ? light : amber, true);
         }
       }
     } else if (research && h > 25) {
@@ -158,7 +168,7 @@ export function tower(f: Facade, sections: Section[], rng: () => number, accent:
   const low = Math.min(5.8, base.h*.8);
   f.prism(footprint(x,z,w+2,d+2,bevel), .05, .48, steel);
   f.prism(footprint(x,z,w+2.8,d+2.8,bevel), low, .67, shale);
-  f.prism(footprint(x,z,w+2.95,d+2.95,bevel), low-.3, .3, factory ? amber : light, true);
+  f.prism(footprint(x,z,w+2.95,d+2.95,bevel), low-.1, .1, factory ? amber : light, true);
   for (const side of [-1, 1]) {
     f.box(x,.53,z+side*d/2, 5,low*.82,1, shadow);
     // Twin supports carry each canopy. The landings project towards the
@@ -176,6 +186,76 @@ export function tower(f: Facade, sections: Section[], rng: () => number, accent:
     f.box(x+side*(w/2+.52),low*.73,z, .12,.18,4, amber, true);
   }
   return utilityRoof(f, last, rng, district);
+}
+
+// Close detail in street-facing elevations only. Local x follows the pavement
+// left to right and z projects from the glass, measured in metres.
+export function frontage(f: Facade, base: Section, rng: () => number, accent: THREE.Color, district: BlockStyle['district'], pitch: number) {
+  const { w, d, cx:x, cz:z } = base;
+  const ox = x - Math.round(x/pitch)*pitch, oz = z - Math.round(z/pitch)*pitch;
+  const canopy = Math.min(5.8,base.h*.8);
+  const lamp = accent.clone().lerp(amber,.17).multiplyScalar(.71);
+  const half = district === 'research' ? .22 : district === 'defence' ? .29 : district === 'commerce' ? .35 : .44;
+  for (const [nx,nz] of [[0,1],[1,0],[0,-1],[-1,0]]) {
+    if (nx*ox + nz*oz < -1) continue;
+    const span = (nx ? d : w) * half, reach = (nx ? w : d) / 2;
+    const pt = (u:number, v:number): [number,number] =>
+      [x + nx*(reach+v) + nz*u, z + nz*(reach+v) - nx*u];
+    const part = (u:number,y:number,v:number,l:number,h:number,t:number,c:THREE.Color, glow=false) => {
+      const [a,b] = pt(u,v);
+      f.box(a,y,b,nx ? t : l,h,nx ? l : t,c,glow);
+    };
+    // Rain shelter, double sliding doors and two glowing egress strips.
+    const top = Math.min(3.65,canopy-.75);
+    f.display(pt(-1.77,.56),pt(1.77,.56),.54,top-.54, rng()<.5 ? 0 : 1);
+    part(0,top,.81,5.43,.34,1.3,steel);
+    part(0,top+.34,.78,5.54,.1,1.4,shadow);
+    part(0,top+.06,1.47,5.28,.065,.03,lamp,true);
+    part(0,top-.04,1.11,3.9,.03,.14,amber,true);
+    part(0,.54,.59,.062,top-.54,.075,shadow);
+    for(const a of [-1,1]) {
+      part(a*1.8,.54,.59,.14,top-.54,.16,steel);
+      part(a*2.65,.6,1.16,.14,2.25,.04,lamp,true);
+      part(a*.19,1.23,.62,.04,.66,.06,plate);
+      part(a*1.43,1.42,.6,.45,.06,.06,lamp,true);
+    }
+    // Treads, tread nosing and a pair of tapered hand rails.
+    part(0,.28,1.07,5.8,.12,.51,steel);
+    part(0,.4,.93,5.66,.13,.47,plate);
+    part(0,.24,1.9,6.4,.045,.04,lamp,true);
+    for(const a of [-1,1]) {
+      part(a*2.37,.29,1.79,.066,.85,.066,plate);
+      const start = pt(a*2.37,1.81), end = pt(a*2.37,.51);
+      f.prism(footprint(...start,.08,.08),1.14,.27,steel,false,footprint(...end,.08,.08));
+    }
+    // A sequence of shopfronts, each recessed behind lintels and steel fins.
+    const count = Math.min(3, Math.round((span-3)/5.5));
+    if (!count) continue;
+    for (const a of [-1,1]) {
+      const width = (span-3)/count;
+      const service = district === 'industry' || district === 'defence' || rng() < .21;
+      const type = district === 'farms' ? 2 : district === 'research' ? 4 :
+        service ? 8 : rng()<.62 ? 6 : 4;
+      for (let j=0;j<count;j++) {
+        const u = a*(3+(j+.5)*width);
+        const framed = service && !j;
+        part(u,.48,.64,width-.08,3.54,.85,shale);
+        if (!framed) {
+          f.display(pt(u-width/2+.09,1.09),pt(u+width/2-.09,1.09),.84,2.93,type+Math.floor(rng()*2));
+          for (const split of [-.28,0,.28]) part(u+width*split,.77,1.14,.053,3.06,.09,steel);
+          part(u,2.96,1.14,width,.062,.13,shadow);
+          part(u,3.77,1.22,width,.16,.49,steel);
+          part(u,3.77,1.48,width*.87,.059,.035,lamp,true);
+        } else {
+          for(let i=0;i<10;i++) part(u,.79+.269*i,1.12,width-.27,.16,.15,steel);
+          part(u,3.64,1.11,width-.26,.28,.12,copper);
+          part(u-.3*width,3.66,1.19,.4,.13,.04,amber,true);
+        }
+        part(u,.49,1.13,width,.29,.21,steel);
+        part(u,.72,1.26,width,.09,.26,plate);
+      }
+    }
+  }
 }
 
 export function reactor(f: Facade, h: number) {
