@@ -1,16 +1,19 @@
 // The shared 3D stage: sky, haze, streets, traffic, rain, the Architect, cameras and glow.
 // The visual slice and the game both put their districts on this.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { FXAAPass } from 'three/examples/jsm/postprocessing/FXAAPass.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import {
-  BLOCKS, BLOCK, PITCH, ORIGIN, EXTENT, GROUND_TILES, MID, Shared, Structure, createShared, lampSpots, mulberry,
+  BLOCKS, BLOCK, PITCH, ORIGIN, EXTENT, MID, Shared, Structure, createShared, lampSpots, mulberry,
 } from './city';
 
-const FOG = 0x24103f;
+import { HAZE, createSky, createFarBank } from './blueHour';
+import { createGround } from './ground';
 
 export interface Stage {
   renderer: THREE.WebGLRenderer;
@@ -22,10 +25,12 @@ export interface Stage {
   readonly walking: boolean;
   touch: boolean;
   glow: boolean;
+  /** Refresh the static sun map after adding or clearing buildings. */
+  invalidateShadows(): void;
   rain: THREE.Object3D;
   /** Held down by an on-screen button to walk forward on touch devices. */
   walkHold: boolean;
-  setView(street: boolean): void;
+  setView(street: boolean, destination?: { x: number; z: number }): void;
   onView: (street: boolean) => void;
   /** Ground point under a screen position, or null when the ray misses the ground. */
   pick(clientX: number, clientY: number): { x: number; z: number } | null;
@@ -44,67 +49,57 @@ export function createStage(canvas: HTMLCanvasElement, reducedMotion: boolean): 
     document.body.appendChild(el);
     return null;
   }
-  const small = Math.min(innerWidth, innerHeight) < 600;
-  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, small ? 1.5 : 2));
+  const gl = renderer.getContext();
+  const gpu = gl.getExtension('WEBGL_debug_renderer_info');
+  const software = !!gpu && /swiftshader|llvmpipe|software/i.test(gl.getParameter(gpu.UNMASKED_RENDERER_WEBGL));
+  const small = software || Math.min(innerWidth, innerHeight) < 600;
+  renderer.setPixelRatio(software ? .72 : Math.min(devicePixelRatio || 1, small ? 1.35 : 1.65));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.15;
+  renderer.toneMappingExposure = 1.03;
+  renderer.shadowMap.enabled = !small;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
 
   const scene = new THREE.Scene();
-  scene.fog = new THREE.FogExp2(FOG, 0.0015);
-  scene.background = new THREE.Color(FOG);
+  const haze = new THREE.FogExp2(HAZE, .00072);
+  scene.fog = haze;
   const camera = new THREE.PerspectiveCamera(50, 1, 0.5, 9000);
   camera.position.set(560, 250, 640);
+  createSky(scene, renderer, software);
 
-  // Sky: a glow on the horizon fading to black overhead.
-  const sky = new THREE.Mesh(
-    new THREE.SphereGeometry(7000, 32, 16),
-    new THREE.ShaderMaterial({
-      side: THREE.BackSide, depthWrite: false, fog: false,
-      uniforms: { low: { value: new THREE.Color(0x7a2f6a) }, mid: { value: new THREE.Color(FOG) }, high: { value: new THREE.Color(0x020308) } },
-      vertexShader: 'varying vec3 v; void main(){ v = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
-      fragmentShader: `varying vec3 v; uniform vec3 low; uniform vec3 mid; uniform vec3 high;
-        void main(){ float h = clamp(v.y, 0.0, 1.0);
-          vec3 c = mix(low, mid, smoothstep(0.0, 0.11, h)); c = mix(c, high, smoothstep(0.08, 0.5, h));
-          gl_FragColor = vec4(c, 1.0); }`,
-    }),
-  );
-  scene.add(sky);
-
-  // Light: mostly emissive surfaces, with two coloured washes for shape.
-  scene.add(new THREE.HemisphereLight(0x4b3a8c, 0x06070c, 0.9));
-  const wash1 = new THREE.DirectionalLight(0xff4d9d, 0.9); wash1.position.set(-1, 0.6, 0.4);
-  const wash2 = new THREE.DirectionalLight(0x35c8ff, 0.7); wash2.position.set(0.8, 0.5, -1);
-  scene.add(wash1, wash2);
+  const key = new THREE.DirectionalLight(0xffb182, 2.2);
+  key.position.set(-810, 335, -690);
+  key.castShadow = !small;
+  key.shadow.mapSize.set(2048, 2048);
+  Object.assign(key.shadow.camera, { left: -530, right: 530, top: 610, bottom: -225, near: 100, far: 1800 });
+  key.shadow.camera.updateProjectionMatrix();
+  key.shadow.bias = -.00018;
+  key.shadow.normalBias = .23;
+  key.shadow.autoUpdate = false;
+  key.shadow.needsUpdate = true;
+  const fill = new THREE.DirectionalLight(0x7bdcff, 1.1);
+  fill.position.set(0.8, 0.6, -1);
+  scene.add(key, fill, new THREE.HemisphereLight(0x8ecaff, 0x20283d, 1.28), createFarBank(small));
 
   const shared = createShared();
-  const rng = mulberry(4242);
-
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(GROUND_TILES * PITCH, GROUND_TILES * PITCH).rotateX(-Math.PI / 2), shared.ground);
-  scene.add(ground);
-
-  // A far skyline in the haze, for scale.
-  {
-    const farMat = shared.windows[1].clone();
-    const farMap = farMat.map!.clone();
-    farMap.repeat.set(2.5, 5); farMap.needsUpdate = true;
-    farMat.map = farMat.emissiveMap = farMap;
-    farMat.emissiveIntensity = 0.8;
-    const far = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), farMat, 420);
-    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3();
-    for (let i = 0; i < far.count; i++) {
-      const a = rng() * Math.PI * 2, r = EXTENT * 0.75 + 260 + rng() * 2400;
-      s.set(50 + rng() * 80, (120 + rng() * 420) * (1 - r / 4600), 50 + rng() * 80);
-      p.set(Math.cos(a) * r, 0, Math.sin(a) * r);
-      far.setMatrixAt(i, m.compose(p, q, s));
+  if (software) {
+    for (const m of [...shared.windows, shared.spire]) {
+      m.map!.anisotropy = m.emissiveMap!.anisotropy = 1;
+      m.metalness = 0.15;
     }
-    scene.add(far);
   }
+  const rng = mulberry(4242);
+  const ground = createGround(scene, shared, small, reducedMotion);
 
-  // Street lamps.
+  // Above the roofs only the lamp halos read. At street level, add the
+  // luminaire, steel bracket, reflector stripes and a reinforced foot.
+  const lampDetail = streetFixtures();
+  const lampLocations: THREE.Matrix4[] = [];
+  const lampFocus = new THREE.Vector3(0, -1000, 0);
+  scene.add(lampDetail);
   {
     const spots = lampSpots();
     const n = (BLOCKS * BLOCKS - 1) * spots.length;
-    const posts = new THREE.InstancedMesh(new THREE.BoxGeometry(0.25, 7, 0.25).translate(0, 3.5, 0), new THREE.MeshStandardMaterial({ color: 0x1a1d2a, roughness: 0.6 }), n);
+    const posts = new THREE.InstancedMesh(new THREE.BoxGeometry(0.18, 7, 0.18).translate(0, 3.5, 0), new THREE.MeshStandardMaterial({ color: 0x1a1d2a, roughness: 0.6 }), n);
     const heads = new Float32Array(n * 3);
     const m = new THREE.Matrix4();
     let i = 0;
@@ -113,7 +108,9 @@ export function createStage(canvas: HTMLCanvasElement, reducedMotion: boolean): 
       const cx = ORIGIN + (bx + 0.5) * PITCH, cz = ORIGIN + (bz + 0.5) * PITCH;
       for (const [lx, lz] of spots) {
         posts.setMatrixAt(i, m.makeTranslation(cx + lx, 0, cz + lz));
-        heads.set([cx + lx, 7.2, cz + lz], i * 3);
+        const yaw = Math.abs(lx) > Math.abs(lz) ? Math.sign(lx) * Math.PI / 2 : lz < 0 ? Math.PI : 0;
+        lampLocations.push(new THREE.Matrix4().makeRotationY(yaw).setPosition(cx + lx, 0, cz + lz));
+        heads.set([cx + lx + .86 * Math.sin(yaw), 6.91, cz + lz + .86 * Math.cos(yaw)], i * 3);
         i++;
       }
     }
@@ -125,47 +122,19 @@ export function createStage(canvas: HTMLCanvasElement, reducedMotion: boolean): 
     })));
   }
 
-  // Air and street traffic: points of light running the street lines.
-  const TRAFFIC = small ? 420 : 760;
-  const trafficPos = new Float32Array(TRAFFIC * 3);
-  const lanes: { axis: 0 | 1; line: number; y: number; speed: number; off: number }[] = [];
-  const trafficSpan = EXTENT + 900;
-  const trafficGeo = new THREE.BufferGeometry();
-  {
-    const col = new Float32Array(TRAFFIC * 3);
-    const palette = [new THREE.Color(0xffffff), new THREE.Color(0xff4040), new THREE.Color(0xffb347), new THREE.Color(0x7de8ff)];
-    const levels = [1.4, 48, 95, 150, 210];
-    for (let i = 0; i < TRAFFIC; i++) {
-      const dir = rng() < 0.5 ? 1 : -1;
-      const level = Math.floor(rng() * levels.length);
-      lanes.push({
-        axis: rng() < 0.5 ? 0 : 1, line: ORIGIN + Math.floor(rng() * (BLOCKS + 1)) * PITCH + dir * 3.2,
-        y: levels[level] + (rng() - 0.5) * (level ? 8 : 0), speed: dir * (level ? 30 + rng() * 45 : 9 + rng() * 9), off: rng() * trafficSpan,
-      });
-      const c = palette[dir > 0 ? (rng() < 0.7 ? 0 : 2) : (rng() < 0.7 ? 1 : 3)].clone().multiplyScalar(1.8);
-      col.set([c.r, c.g, c.b], i * 3);
-    }
-    trafficGeo.setAttribute('position', new THREE.BufferAttribute(trafficPos, 3));
-    trafficGeo.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    const pts = new THREE.Points(trafficGeo, new THREE.PointsMaterial({
-      map: shared.sprite, vertexColors: true, size: 6, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false,
-    }));
-    pts.frustumCulled = false;
-    scene.add(pts);
-  }
-
   // Rain: streaks in a box that follows the camera.
-  const RAIN = small ? 900 : 1800, RBOX = new THREE.Vector3(160, 110, 160);
+  const RAIN = small ? 360 : 760, RBOX = new THREE.Vector3(160, 110, 160);
   const rainPos = new Float32Array(RAIN * 6), rainSeed = new Float32Array(RAIN * 3);
   for (let i = 0; i < RAIN * 3; i++) rainSeed[i] = rng();
   const rainGeo = new THREE.BufferGeometry();
   rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPos, 3));
-  const rain = new THREE.LineSegments(rainGeo, new THREE.LineBasicMaterial({ color: 0x9db8ff, transparent: true, opacity: 0.22, depthWrite: false }));
+  const rain = new THREE.LineSegments(rainGeo, new THREE.LineBasicMaterial({ color: 0xbde8ff, transparent: true, opacity: 0.13, depthWrite: false }));
   rain.frustumCulled = false;
   scene.add(rain);
+  rain.visible = !reducedMotion;
 
   // Construction drones.
-  const DRONES = 260;
+  const DRONES = small ? 55 : 120;
   const dronePos = new Float32Array(DRONES * 3);
   const droneGeo = new THREE.BufferGeometry();
   droneGeo.setAttribute('position', new THREE.BufferAttribute(dronePos, 3));
@@ -179,21 +148,27 @@ export function createStage(canvas: HTMLCanvasElement, reducedMotion: boolean): 
   // The Architect: beam, core and rings on the spire.
   const architect = new THREE.Group();
   const beam = new THREE.Mesh(
-    new THREE.CylinderGeometry(2.2, 5, 2600, 12, 1, true).translate(0, 1300, 0),
+    new THREE.CylinderGeometry(.16, 1.2, 1350, 10, 1, true).translate(0, 675, 0),
     new THREE.MeshBasicMaterial({ color: new THREE.Color(0x7df2ff).multiplyScalar(1.6), transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false, fog: false }),
   );
-  const core = new THREE.Mesh(new THREE.IcosahedronGeometry(9, 2), new THREE.MeshBasicMaterial({ color: new THREE.Color(0xd8feff).multiplyScalar(2.4), toneMapped: false }));
+  const core = new THREE.Mesh(new THREE.IcosahedronGeometry(3.5, 2), new THREE.MeshBasicMaterial({ color: new THREE.Color(0xd8feff).multiplyScalar(2.4), toneMapped: false }));
   const rings: THREE.Mesh[] = [];
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 2; i++) {
     const ring = new THREE.Mesh(
-      new THREE.TorusGeometry(26 + i * 12, 0.5, 6, 64),
-      new THREE.MeshBasicMaterial({ color: new THREE.Color(i === 1 ? 0xff3d8b : 0x2ee6ff).multiplyScalar(1.8), toneMapped: false }),
+      new THREE.TorusGeometry(12 + i * 6, 0.28, 6, 64),
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(i === 1 ? 0x67bbff : 0x56ffff).multiplyScalar(1.8), toneMapped: false }),
     );
     rings.push(ring);
     architect.add(ring);
   }
-  core.position.y = 80;
-  beam.position.y = 80;
+  const beacon = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: shared.sprite, color: 0x57ddff, blending: THREE.AdditiveBlending, transparent: true,
+    opacity: .58, depthWrite: false, toneMapped: false,
+  }));
+  beacon.scale.set(42, 42, 1);
+  core.add(beacon);
+  core.position.y = -9;
+  beam.position.y = -20;
   architect.add(beam, core);
   scene.add(architect);
   // A survey pulse sweeping out across the ground.
@@ -204,27 +179,14 @@ export function createStage(canvas: HTMLCanvasElement, reducedMotion: boolean): 
   pulse.position.y = 0.4;
   scene.add(pulse);
 
-  // Searchlights sweeping the haze.
-  const beams: THREE.Mesh[] = [];
-  for (let i = 0; i < 7; i++) {
-    const cone = new THREE.Mesh(
-      new THREE.CylinderGeometry(22, 1.2, 900, 16, 1, true).translate(0, 450, 0),
-      new THREE.MeshBasicMaterial({
-        color: new THREE.Color([0x7de8ff, 0xff7ab8, 0xfff0c8][i % 3]), transparent: true, opacity: 0.07,
-        blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false,
-      }),
-    );
-    const a = (i / 7) * Math.PI * 2 + 0.4;
-    cone.position.set(Math.cos(a) * 30, 300 + (i % 4) * 40, Math.sin(a) * 30);
-    beams.push(cone);
-    scene.add(cone);
-  }
-
   // Glow.
   const composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
-  composer.addPass(new UnrealBloomPass(new THREE.Vector2(256, 256), 1.0, 0.85, 0.62));
+  composer.addPass(new UnrealBloomPass(new THREE.Vector2(256, 256), 0.135, 0.29, 1.04));
   composer.addPass(new OutputPass());
+  // The offscreen bloom buffers bypass the canvas's native antialiasing.
+  // Resolve high-contrast edges after tone mapping on desktop.
+  if (!small) composer.addPass(new FXAAPass());
 
   // Cameras.
   const controls = new OrbitControls(camera, canvas);
@@ -245,7 +207,7 @@ export function createStage(canvas: HTMLCanvasElement, reducedMotion: boolean): 
 
   /** True where a person cannot stand: inside a block's lots, or inside the spire. */
   function blocked(x: number, z: number): boolean {
-    if (Math.abs(x) > EXTENT / 2 + 60 || Math.abs(z) > EXTENT / 2 + 60) return true;
+    if (Math.abs(x) > EXTENT / 2 + 12 || Math.abs(z) > EXTENT / 2 + 12) return true;
     const fx = (((x - ORIGIN) % PITCH) + PITCH) % PITCH - PITCH / 2, fz = (((z - ORIGIN) % PITCH) + PITCH) % PITCH - PITCH / 2;
     const bx = Math.floor((x - ORIGIN) / PITCH), bz = Math.floor((z - ORIGIN) / PITCH);
     if (bx === MID && bz === MID) return Math.abs(x) < 26 && Math.abs(z) < 26;
@@ -285,7 +247,7 @@ export function createStage(canvas: HTMLCanvasElement, reducedMotion: boolean): 
     const dx = (-sin * f + cos * s) * speed, dz = (-cos * f - sin * s) * speed;
     if (!blocked(walk.x + dx, walk.z)) walk.x += dx;
     if (!blocked(walk.x, walk.z + dz)) walk.z += dz;
-    const bob = f || s ? Math.sin(performance.now() * 0.011) * 0.05 : 0;
+    const bob = !reducedMotion && (f || s) ? Math.sin(performance.now() * 0.011) * 0.05 : 0;
     camera.position.set(walk.x, 1.75 + bob, walk.z);
     camera.rotation.set(walk.pitch, walk.yaw, 0, 'YXZ');
   }
@@ -293,6 +255,7 @@ export function createStage(canvas: HTMLCanvasElement, reducedMotion: boolean): 
   function resize(): void {
     const w = canvas.clientWidth, h = canvas.clientHeight;
     renderer.setSize(w, h, false);
+    composer.setPixelRatio(renderer.getPixelRatio());
     composer.setSize(w, h);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
@@ -302,14 +265,20 @@ export function createStage(canvas: HTMLCanvasElement, reducedMotion: boolean): 
   const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), hit = new THREE.Vector3();
   const tmp = new THREE.Vector3();
 
+  let shadowDirty = true, lastShadow = -1;
+  // Don't let software WebGL queue multiple expensive frames. The simulation
+  // and DOM remain interactive while the previous draw is still in flight.
+  const context = gl as WebGL2RenderingContext;
+  let fence: WebGLSync | null = null;
   const stage: Stage = {
     renderer, scene, camera, controls, shared, canvas, rain,
     get walking() { return walking; },
     touch: matchMedia('(pointer: coarse)').matches,
-    glow: true,
+    glow: !small,
+    invalidateShadows() { shadowDirty = true; },
     walkHold: false,
     onView: () => {},
-    setView(street) {
+    setView(street, destination) {
       if (street === walking) return;
       walking = street;
       controls.enabled = !street;
@@ -317,11 +286,24 @@ export function createStage(canvas: HTMLCanvasElement, reducedMotion: boolean): 
         saved.pos.copy(camera.position); saved.target.copy(controls.target);
         controls.autoRotate = false;
         // An avenue beside the plaza, looking up at the spire.
-        walk.x = ORIGIN + 4 * PITCH; walk.z = ORIGIN + 7 * PITCH - 6; walk.yaw = -0.2; walk.pitch = 0.45;
+        if (destination) {
+          // Stand on the near corner, looking diagonally at the selected frontage.
+          walk.x = destination.x - PITCH / 2;
+          walk.z = destination.z + PITCH / 2;
+          walk.yaw = -Math.PI / 4;
+          walk.pitch = 0.33;
+        } else {
+          walk.x = ORIGIN + 4 * PITCH; walk.z = ORIGIN + 6 * PITCH - 13;
+          walk.yaw = -0.15; walk.pitch = 0.27;
+        }
+        // World detail and vehicle lights are culled before the next frame.
+        // Publish the new pose now so the first street view uses close models.
+        stepWalk(0);
         camera.fov = 72;
       } else {
         camera.position.copy(saved.pos); controls.target.copy(saved.target);
         camera.fov = 50;
+        controls.update();
       }
       camera.updateProjectionMatrix();
       stage.onView(street);
@@ -333,17 +315,27 @@ export function createStage(canvas: HTMLCanvasElement, reducedMotion: boolean): 
       return ray.ray.intersectPlane(plane, hit) ? { x: hit.x, z: hit.z } : null;
     },
     frame(dt, t, rising, spire, spireTop, busy) {
-      if (canvas.width !== Math.round(canvas.clientWidth * renderer.getPixelRatio()) || canvas.height !== Math.round(canvas.clientHeight * renderer.getPixelRatio())) resize();
+      if (canvas.width !== Math.floor(canvas.clientWidth * renderer.getPixelRatio()) || canvas.height !== Math.floor(canvas.clientHeight * renderer.getPixelRatio())) resize();
 
-      for (let i = 0; i < TRAFFIC; i++) {
-        const l = lanes[i];
-        const along = ((((l.off + l.speed * t) % trafficSpan) + trafficSpan) % trafficSpan) - trafficSpan / 2;
-        trafficPos[i * 3] = l.axis === 0 ? along : l.line;
-        trafficPos[i * 3 + 1] = l.y;
-        trafficPos[i * 3 + 2] = l.axis === 0 ? l.line : along;
+      if (fence) {
+        if (context.clientWaitSync(fence, 0, 0) === context.TIMEOUT_EXPIRED) return;
+        context.deleteSync(fence);
+        fence = null;
       }
-      trafficGeo.attributes.position.needsUpdate = true;
-
+      // A single cached sun map is enough for a static city. Throttle updates
+      // during construction and render a final map once the last roof settles.
+      const casting = !small && stage.glow;
+      if (casting && !key.castShadow) shadowDirty = true;
+      key.castShadow = casting;
+      if (casting && shadowDirty && (!rising.length || t-lastShadow >= .32)) {
+        key.shadow.needsUpdate = true;
+        shadowDirty = false;
+        lastShadow = t;
+      }
+      if (rising.length) shadowDirty = true;
+      ground.frame(t);
+      const rainTime = t;
+      if (reducedMotion) t = 0;
       // Drones swarm whatever is going up; with nothing to build they circle the spire.
       for (let i = 0; i < DRONES; i++) {
         const target = rising.length ? rising[i % rising.length] : spire;
@@ -351,36 +343,43 @@ export function createStage(canvas: HTMLCanvasElement, reducedMotion: boolean): 
         const r = target.radius * (1.1 + (i % 5) * 0.12);
         const y = rising.length ? target.height * target.p + 4 + Math.sin(a * 2.3 + i) * 6 : spireTop * 0.55 + Math.sin(a + i) * 120;
         tmp.set(target.x + Math.cos(a) * r, Math.max(2, y), target.z + Math.sin(a) * r);
-        const k = Math.min(1, dt * 2.2);
+        const k = reducedMotion ? 1 : Math.min(1, dt * 2.2);
         dronePos[i * 3] += (tmp.x - dronePos[i * 3]) * k;
         dronePos[i * 3 + 1] += (tmp.y - dronePos[i * 3 + 1]) * k;
         dronePos[i * 3 + 2] += (tmp.z - dronePos[i * 3 + 2]) * k;
       }
+      droneGeo.setDrawRange(0, rising.length ? DRONES : 16);
       droneGeo.attributes.position.needsUpdate = true;
 
       // The Architect rides the top of its spire.
       architect.visible = spire.p > 0.02;
-      architect.position.y = (spire.group?.position.y ?? 0) + spireTop - 70;
+      architect.position.y = (spire.group?.position.y ?? 0) + spireTop;
       rings.forEach((ring, i) => {
-        ring.position.y = -120 + i * 34 + Math.sin(t * 0.8 + i * 2) * 8;
-        ring.rotation.z = t * (0.4 + i * 0.25) * (i % 2 ? -1 : 1);
+        ring.position.y = -11 + i * 6 + Math.sin(t * 0.8 + i * 2) * 2;
+        ring.rotation.y = t * (0.4 + i * 0.25) * (i % 2 ? -1 : 1);
         ring.rotation.x = Math.PI / 2 + Math.sin(t * 0.5 + i) * 0.25;
-      });
-      beams.forEach((b, i) => {
-        b.visible = spire.p > 0.5;
-        b.rotation.set(0.5 + Math.sin(t * 0.21 + i * 1.7) * 0.32, 0, Math.sin(t * 0.17 + i * 2.3) * 0.5);
       });
       core.scale.setScalar(1 + Math.sin(t * 3) * 0.08);
       (beam.material as THREE.MeshBasicMaterial).opacity = 0.24 + Math.sin(t * 2.1) * 0.05;
       const pulseT = (t % 5) / 5;
-      pulse.visible = busy;
+      pulse.visible = busy && !reducedMotion;
       pulse.scale.setScalar(20 + pulseT * 700);
-      (pulse.material as THREE.MeshBasicMaterial).opacity = 0.7 * (1 - pulseT);
-      // A couple of signs with bad wiring.
-      shared.signs[3].mat.opacity = Math.sin(t * 31) > 0.82 || Math.sin(t * 7.3) > 0.93 ? 0.25 : 1;
-      shared.signs[8].mat.opacity = Math.sin(t * 23 + 1) > 0.9 ? 0.4 : 1;
+      (pulse.material as THREE.MeshBasicMaterial).opacity = 0.36 * (1 - pulseT);
+      if (walking) stepWalk(canvas.inert ? 0 : dt); else controls.update();
 
-      if (walking) stepWalk(dt); else controls.update();
+      if (lampFocus.distanceToSquared(camera.position) > 16) {
+        lampFocus.copy(camera.position);
+        lampDetail.count = 0;
+        if (lampFocus.y < 112) {
+          for (const location of lampLocations) {
+            tmp.setFromMatrixPosition(location);
+            if (lampFocus.distanceToSquared(tmp) < 112 * 112) {
+              lampDetail.setMatrixAt(lampDetail.count++, location);
+            }
+          }
+        }
+        lampDetail.instanceMatrix.needsUpdate = true;
+      }
 
       if (rain.visible) {
         const c = camera.position;
@@ -388,17 +387,47 @@ export function createStage(canvas: HTMLCanvasElement, reducedMotion: boolean): 
           const sx = rainSeed[i * 3], sy = rainSeed[i * 3 + 1], sz = rainSeed[i * 3 + 2];
           const x = c.x + ((((sx * RBOX.x - c.x) % RBOX.x) + RBOX.x) % RBOX.x) - RBOX.x / 2;
           const z = c.z + ((((sz * RBOX.z - c.z) % RBOX.z) + RBOX.z) % RBOX.z) - RBOX.z / 2;
-          const fall = sy * RBOX.y - t * (95 + sx * 40) - c.y;
+          const fall = sy * RBOX.y - rainTime * (95 + sx * 40) - c.y;
           const y = c.y + (((fall % RBOX.y) + RBOX.y) % RBOX.y) - RBOX.y / 2;
-          rainPos.set([x, y, z, x + 0.25, y - 3.2, z + 0.1], i * 6);
+          const k = i * 6;
+          const streak = Math.min(1, Math.hypot(x - c.x, z - c.z) / 18);
+          rainPos[k] = x; rainPos[k + 1] = y; rainPos[k + 2] = z;
+          rainPos[k + 3] = x + .17 * streak; rainPos[k + 4] = y - 2.5 * streak; rainPos[k + 5] = z + .08 * streak;
         }
         rainGeo.attributes.position.needsUpdate = true;
       }
-      sky.position.copy(camera.position);
+      // Keep the whole island readable as the camera leaves the shoreline.
+      haze.density = walking ? .00185 : .00072 * Math.min(1, 680 / Math.max(1, controls.getDistance()));
 
       if (stage.glow) composer.render(); else renderer.render(scene, camera);
+      if (software) fence = context.fenceSync(context.SYNC_GPU_COMMANDS_COMPLETE, 0);
     },
   };
   resize();
   return stage;
+}
+
+function streetFixtures() {
+  function part(w: number, h: number, d: number, y: number, z: number, color: number, intensity = 1, tilt = 0) {
+    const box = new THREE.BoxGeometry(w, h, d).rotateX(tilt).translate(0, y, z);
+    const tint = new THREE.Color(color).multiplyScalar(intensity);
+    const colors = new THREE.BufferAttribute(new Float32Array(box.attributes.position.count * 3), 3);
+    for (let i = 0; i < colors.count; i++) colors.setXYZ(i, tint.r, tint.g, tint.b);
+    box.setAttribute('color', colors);
+    return box;
+  }
+  const fixture = mergeGeometries([
+    part(.38, .98, .38, .57, 0, 0x131c29),
+    part(.42, .1, .42, 1.07, 0, 0x516379),
+    part(.4, .05, .4, .89, 0, 0xff9f55),
+    part(.13, .13, 1.35, 6.59, .49, 0x223348, 1, -.66),
+    part(.34, .18, 1.86, 7.08, .76, 0x132435),
+    part(.35, .04, 1.87, 7.18, .76, 0x627185),
+    part(.26, .06, 1.4, 6.98, .96, 0xffc877, 4),
+    part(.21, .04, .22, 6.13, 0, 0x9be7ff),
+  ]);
+  // A 112 m radius fits inside four blocks per axis, including partial blocks.
+  const lamps = new THREE.InstancedMesh(fixture, new THREE.MeshBasicMaterial({ vertexColors: true }), 16 * lampSpots().length);
+  lamps.frustumCulled = false;
+  return lamps;
 }

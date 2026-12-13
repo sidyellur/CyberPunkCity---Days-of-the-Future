@@ -6,6 +6,7 @@ import {
   brief, grow, upgradeArchitect, adjacency, briefTime,
 } from './model';
 import { advise } from './architect';
+import { PROJECTS, HEARINGS } from './eras';
 
 type GroupDelta = Partial<Record<GroupKey, number>>;
 
@@ -234,6 +235,20 @@ export const EVENTS: Record<string, EventDef> = {
   },
 };
 
+// Landmark hearings use the existing event card and boost timers. Only
+// stepEras can schedule one, so the random event picker skips them.
+for (const [id, hearing] of Object.entries(HEARINGS)) {
+  const [a, b] = hearing.choices;
+  BOOSTS[id + '0'] = a.effect;
+  BOOSTS[id + '1'] = b.effect;
+  EVENTS[id] = {
+    title: hearing.title, text: hearing.text,
+    options: [a.label, b.label], notes: [a.note + ' for 2 min.', b.note + ' for 2 min.'],
+    when: () => false,
+    choose: (s, option) => boost(s, id + option, 120),
+  };
+}
+
 function rand(g: GovState): number {
   g.rng = (g.rng + 0x6d2b79f5) | 0;
   let t = g.rng;
@@ -292,6 +307,7 @@ export function stepGovernance(s: CityState, dt: number): void {
   const acc = { trust: 0 };
   for (const k of POLICY_ORDER) apply(m, offsets, POLICIES[k].options[g.policies[k]].effect, acc);
   apply(m, offsets, AUTONOMY[g.autonomy].effect, acc);
+  for (const id of s.era.completed) apply(m, offsets, PROJECTS[id].modifiers, acc);
   for (const id of g.enacted) apply(m, offsets, INITIATIVES[id].effect, acc);
   for (const b of g.boosts) apply(m, offsets, BOOSTS[b.id], acc);
   if (g.strike) apply(m, offsets, STRIKES[g.strike.group].effect, acc);

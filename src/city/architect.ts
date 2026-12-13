@@ -97,12 +97,34 @@ export function advise(s: CityState): Advice {
     if (have < s.architect + 1) return meet(s, 'defence', have ? 'Our defences should grow with the city.' : 'The rival cities will not stay quiet. We should be ready.', true);
     return null;
   };
+  // The Canopy turns parks into orchards. A few of them can feed a growth
+  // spurt without drawing workers away from power or alloy production.
+  const orchard = (): Advice | null => {
+    if (r.income.food >= 0.3 || !s.era.completed.includes('canopy')) return null;
+    const parks = s.districts.filter(d => d?.intent === 'park').length;
+    if (parks >= s.architect) return null;
+    return meet(s, 'park', 'Our Rain Canopy lets us grow food in parks without hiring farm crews.');
+  };
+  // After commissioning a landmark, rapid expansion can otherwise leave a
+  // city with nothing but housing and farms when the next project comes due.
+  const invest = (): Advice | null => {
+    if (!s.era.completed.length || r.workers - r.employed < 16) return null;
+    if (r.income.alloy < Math.max(5 * s.architect, r.income.credits * 0.65)) {
+      return meet(s, 'industry', 'We need more alloy for the next generation of towers.');
+    }
+    if (r.income.credits < r.income.alloy * 0.85) {
+      return meet(s, 'commerce', 'Put idle workers to work funding the next project.');
+    }
+    return null;
+  };
   const checks: (() => Advice | null)[] = [
+    orchard,
     () => (r.income.food < 0.3 || foodSeconds < 180 ? meet(s, 'farms', r.starving ? 'People are going hungry.' : 'Food stores are running down.', true) : null),
     () => (r.powerRatio < 1 ? meet(s, 'power', 'The grid is in brownout. Output is down across the city.', true) : r.powerSupply - r.powerDemand < 8 ? meet(s, 'power', 'The grid has almost no headroom.', true) : null),
     defend,
     () => (s.morale < 48 || r.moraleTarget < 48 ? meet(s, 'park', 'Morale is slipping. People need room to breathe.', true) : null),
     () => (s.architect >= 2 && s.districts.filter(d => d?.intent === 'research').length < s.architect ? proposeBrief(s, 'research', 'I need data to grow further.', true) : null),
+    invest,
     () => (s.citizens >= r.housing * 0.9 ? meet(s, 'housing', 'Homes are nearly full. The city cannot grow.') : null),
     () => {
       const idle = r.workers - r.employed;

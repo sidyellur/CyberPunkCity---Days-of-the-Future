@@ -26,8 +26,8 @@ The engine never imports three.js. The shell (`src/city/main.ts`) is the only pl
 it relies on exactly this from the visuals side:
 
 - `createStage(canvas, reducedMotion)` returning a `Stage` with `scene`, `camera`, `controls`,
-  `shared`, `canvas`, `rain`, `glow`, `touch`, `walking`, `walkHold`, `setView(street)`, `onView`,
-  `pick(clientX, clientY)` (ground point) and `frame(dt, t, rising, spire, spireTop, busy)`.
+  `shared`, `canvas`, `rain`, `glow`, `touch`, `walking`, `walkHold`, `setView(street, destination?)`, `onView`,
+  `invalidateShadows()`, `pick(clientX, clientY)` (ground point) and `frame(dt, t, rising, spire, spireTop, busy)`.
 - `buildBlock(shared, bx, bz, seed, style, falloff)` returning a `Block` whose `structures` each
   have `height`, `p`, `from`, `start`, `rise`, `done`, `x`, `z`, `radius`.
   **The same `(bx, bz, seed)` must always give the same lots in the same order**, whatever the
@@ -35,9 +35,16 @@ it relies on exactly this from the visuals side:
 - `animateStructure(block, structure, index, now)`, `disposeBlock(block)`, `buildSpire(shared)`,
   `blockCenter(bx, bz)`, and the layout constants `BLOCK`, `PITCH`, `ORIGIN` (a 9 x 9 grid of
   blocks with the Architect's plaza in the centre).
-- `BlockStyle` fields: `height`, `park`, `signs`, `palette`, `windows`, optional `lots`, `slim`.
+- `BlockStyle` fields: `height`, `park`, `signs`, `palette`, `windows`, optional `lots`, `slim`, `district`.
   The shell maps each district intent to a style in `LOOK` in `src/city/main.ts`. New style fields
   are welcome if they are optional.
+
+- `districtLights(shared, blocks, showPads)` refreshes the ground atlas after layout changes.
+- `createLife(scene, shared, reduced)` returns an object with
+  `update(clock, camera, citizens, oversight, strike, glow, rain)`.
+- `createLandmarks(scene, shared, reduced)` returns an object with
+  `update(projects, seconds)` for a list of `{id, progress}` pairs supplied by the engine.
+  `landmarkPosition(id)` gives the orbit target for a waterfront site.
 
 Anything behind those names is free to change: geometry, materials, lighting, post-processing,
 weather, street life, level of detail.
